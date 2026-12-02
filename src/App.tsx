@@ -15,6 +15,8 @@ import { MobileHeader } from './components/layout/MobileHeader';
 import { BottomNavigation } from './components/layout/BottomNavigation';
 import { NewLeadForm } from './components/modals/NewLeadForm';
 import { LeadDetailModal } from './components/LeadDetailModal';
+import { CloseOpportunityModal } from './components/modals/CloseOpportunityModal';
+import { requiresInventoryClose, type CloseLeadRequest } from './lib/closeOpportunity';
 import { motion, AnimatePresence } from 'motion/react';
 import { Lead } from './types';
 import { useLeadAutomation } from './hooks/useLeadAutomation';
@@ -34,9 +36,18 @@ import { RentasIcon, ContainerIcon } from './components/icons/BrandIcons';
 type AuthMode = 'login' | 'signup' | 'forgot-password' | 'reset-password';
 type ViewType = 'dashboard' | 'pipeline' | 'pmo' | 'directory' | 'rentals' | 'inventory' | 'finance' | 'settings';
 
+interface PendingClose {
+  lead: Lead;
+  mode: 'close' | 'regularize';
+  updates: Partial<Lead>;
+  /** Responde a quien pidió el cierre: el lead guardado, o null si se canceló. */
+  resolve: (lead: Lead | null) => void;
+}
+
 export default function App() {
   const { user, loading: authLoading, signOut, isPasswordRecovery, session, clearPasswordRecovery } = useAuth();
-  const { leads, loading, createLead: supabaseCreateLead, updateLead: supabaseUpdateLead } = useSupabaseLeads();
+  const { leads, loading, createLead: supabaseCreateLead, updateLead: supabaseUpdateLead, closeLeadWithInventory } = useSupabaseLeads();
+  const [pendingClose, setPendingClose] = useState<PendingClose | null>(null);
   const commercialLeads = useMemo(() => getCommercialLeads(leads), [leads]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
@@ -120,7 +131,32 @@ export default function App() {
     }
   };
 
+  const requestClose = (lead: Lead, mode: PendingClose['mode'], updates: Partial<Lead>) =>
+    new Promise<Lead | null>(resolve => setPendingClose(current => {
+      if (current) { resolve(null); return current; } // Ya hay un cierre en captura.
+      return { lead, mode, updates, resolve };
+    }));
+
+  const finishClose = (lead: Lead | null) => {
+    pendingClose?.resolve(lead);
+    setPendingClose(null);
+  };
+
+  const handleCloseSubmit = async (request: CloseLeadRequest, productLabels: string[]) => {
+    const result = await closeLeadWithInventory(request);
+    const operation = result.operation === 'sale' ? 'venta' : 'renta';
+    const detail = productLabels.length ? productLabels.join(', ') : 'sin inventario asignado';
+    showToast(`${request.p_regularize ? 'Inventario asignado' : `Cierre de ${operation} registrado`}: ${detail}`, 'success');
+    finishClose(result.lead);
+  };
+
   const handleUpdateLead = async (id: string, updates: Partial<Lead>) => {
+    // Toda ruta hacia Cierre de venta o renta pasa por el mismo modal; no se guarda la etapa por separado.
+    const current = leads.find(l => l.id === id);
+    if (current && requiresInventoryClose(current, updates)) {
+      return requestClose(current, 'close', updates);
+    }
+
     try {
       const updatedLead = await supabaseUpdateLead(id, {
         ...updates,
@@ -336,9 +372,21 @@ export default function App() {
             lead={selectedLead}
             onClose={() => setSelectedLeadId(null)}
             onUpdate={handleUpdateLead}
+            onRegularize={async () => (await requestClose(selectedLead, 'regularize', {})) !== null}
           />
         )}
       </AnimatePresence>
+
+      {pendingClose && (
+        <CloseOpportunityModal
+          key={pendingClose.lead.id}
+          lead={pendingClose.lead}
+          mode={pendingClose.mode}
+          pendingUpdates={pendingClose.updates}
+          onCancel={() => finishClose(null)}
+          onSubmit={handleCloseSubmit}
+        />
+      )}
 
       {/* Toast */}
       <AnimatePresence>

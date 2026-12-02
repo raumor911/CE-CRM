@@ -51,8 +51,8 @@ export interface LeadDocument {
 
 export type ProductType = 'Oficina' | '20 DC' | '40 DC' | '40 HC';
 export type ProductCondition = 'Nuevo' | 'Usado';
-export type ProductLocation = 'Patio principal' | 'Taller' | 'Cliente' | 'En traslado' | 'Proveedor' | 'Otra ubicación';
-export type ProductOperationalStatus = 'Disponible' | 'Reservada' | 'Rentada' | 'Vendido' | 'Mantenimiento' | 'Fuera de servicio' | 'En retorno' | 'Inspección';
+export type ProductLocation = 'Patio principal' | 'Taller' | 'Instalaciones del cliente' | 'Otra ubicación';
+export type ProductOperationalStatus = 'Disponible' | 'Reservada' | 'Rentada' | 'En modificación' | 'Vendido' | 'Mantenimiento' | 'Fuera de servicio' | 'En retorno' | 'Inspección';
 
 export interface Product {
   id: string;
@@ -103,6 +103,28 @@ export interface ProductRegistrationData {
   available_for_modification: boolean;
   notes?: string;
   rental_id?: string | null;
+}
+
+/** Cierre con inventario registrado por close_lead_with_inventory (una fila por oportunidad). */
+export interface LeadClosure {
+  lead_id: string;
+  operation: 'sale' | 'rental';
+  product_ids: string[];
+  rental_id: string | null;
+  quote_id: string | null;
+  no_inventory_reason: string | null;
+  closed_by: string;
+  closed_at: string;
+  updated_at: string;
+}
+
+export interface CloseLeadResult {
+  lead: Lead;
+  operation: 'sale' | 'rental';
+  rental_id: string | null;
+  product_ids: string[];
+  replayed: boolean;
+  rental_reused: boolean;
 }
 
 export interface InventoryActivity {

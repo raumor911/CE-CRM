@@ -199,7 +199,7 @@ export const useRentals = () => {
 
       // Si la renta es activa, sincronizar inventario
       if (rentalPayload.status === 'active') {
-        await updateAssignedInventory(rental.id, 'Rentada', 'Cliente');
+        await updateAssignedInventory(rental.id, 'Rentada', 'Instalaciones del cliente');
       }
 
       const newRentalWithItems: RentalWithItems = {

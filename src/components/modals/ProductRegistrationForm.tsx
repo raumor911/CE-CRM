@@ -93,13 +93,11 @@ export const ProductRegistrationForm: React.FC<ProductRegistrationFormProps> = (
     if (formData.product_type === 'Oficina') {
       if (
         formData.location === 'Taller' ||
-        formData.location === 'En traslado' ||
-        formData.location === 'Proveedor' ||
         formData.location === 'Otra ubicación'
       ) {
         setFormData(prev => ({ ...prev, location: '' }));
       }
-      if (['Vendido', 'Mantenimiento', 'Fuera de servicio', 'En retorno', 'Inspección'].includes(formData.operational_status)) {
+      if (['En modificación', 'Vendido', 'Mantenimiento', 'Fuera de servicio', 'En retorno', 'Inspección'].includes(formData.operational_status)) {
         setFormData(prev => ({ ...prev, operational_status: 'Disponible' }));
       }
     }
@@ -166,16 +164,16 @@ export const ProductRegistrationForm: React.FC<ProductRegistrationFormProps> = (
   
   const getLocations = (): ProductLocation[] => {
     if (formData.product_type === 'Oficina') {
-      return ['Patio principal', 'Cliente'];
+      return ['Patio principal', 'Instalaciones del cliente'];
     }
-    return ['Patio principal', 'Taller', 'Cliente', 'En traslado', 'Proveedor', 'Otra ubicación'];
+    return ['Patio principal', 'Taller', 'Instalaciones del cliente', 'Otra ubicación'];
   };
 
   const getStatuses = (): ProductOperationalStatus[] => {
     if (formData.product_type === 'Oficina') {
       return ['Disponible', 'Reservada', 'Rentada'];
     }
-    return ['Disponible', 'Reservada', 'Rentada', 'Vendido', 'Mantenimiento', 'Fuera de servicio', 'En retorno', 'Inspección'];
+    return ['Disponible', 'Reservada', 'Rentada', 'En modificación', 'Vendido', 'Mantenimiento', 'Fuera de servicio', 'En retorno', 'Inspección'];
   };
 
   if (!isOpen) return null;
@@ -441,7 +439,7 @@ export const ProductRegistrationForm: React.FC<ProductRegistrationFormProps> = (
 
           {/* Detalle de Ubicación (Condicional) */}
           <AnimatePresence>
-            {(formData.location === 'Otra ubicación' || formData.location === 'Cliente') && (
+            {(formData.location === 'Otra ubicación' || formData.location === 'Instalaciones del cliente') && (
               <motion.div 
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: 'auto' }}
