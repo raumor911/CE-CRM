@@ -38,14 +38,18 @@ import { es } from 'date-fns/locale';
 
 import { LeadEditForm } from './modals/LeadEditForm';
 import { QuotesPanel } from './quotes/QuotesPanel';
+import { ClosureInventoryStatus } from './ClosureInventoryStatus';
+import { getClosureOperation } from '../lib/closeOpportunity';
 
 interface LeadDetailModalProps {
   lead: Lead;
   onClose: () => void;
   onUpdate: (id: string, updates: Partial<Lead>) => Promise<any>;
+  /** Abre la asignación de inventario de un cierre ya hecho; true si se guardó. */
+  onRegularize: () => Promise<boolean>;
 }
 
-export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose, onUpdate }) => {
+export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose, onUpdate, onRegularize }) => {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'timeline' | 'notes' | 'documents' | 'quotes'>('timeline');
   const [newNote, setNewNote] = useState('');
@@ -289,7 +293,10 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
       ? '¿Deseas completar el cierre de esta oportunidad?'
       : '¿Confirmas que el pago o adelanto fue recibido? La oportunidad pasará automáticamente a Cierre.';
 
-    if (!window.confirm(confirmMessage)) {
+    // Venta y renta se confirman en el modal de cierre, junto con el inventario que se entrega.
+    const assignsInventory = getClosureOperation(lead.category) !== null;
+
+    if (!assignsInventory && !window.confirm(confirmMessage)) {
       return;
     }
 
@@ -309,6 +316,8 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
           };
 
       const updatedLead = await onUpdate(lead.id, updates);
+
+      if (!updatedLead && assignsInventory) return; // Cancelado: el modal ya mostró cualquier error.
 
       if (!updatedLead || updatedLead.stage !== 'Cierre') {
         throw new Error('Supabase no confirmó el cambio a Cierre.');
@@ -709,6 +718,10 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
                 </div>
               </button>
             </div>
+
+            {lead.stage === 'Cierre' && getClosureOperation(lead.category) && (
+              <ClosureInventoryStatus lead={lead} onRegularize={onRegularize} />
+            )}
 
             {/* 5. ACCIONES FINALES (Botones Blindados) */}
             <div className="hidden md:block pt-4 border-t border-zinc-100 space-y-3">

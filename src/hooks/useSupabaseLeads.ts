@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
-import { Lead } from '../types';
+import { CloseLeadResult, Lead } from '../types';
+import type { CloseLeadRequest } from '../lib/closeOpportunity';
 import { useAuth } from '../context/AuthContext';
 
 export function useSupabaseLeads() {
@@ -50,6 +51,39 @@ export function useSupabaseLeads() {
     }
   };
 
+  const applyLead = (updated: Lead) => {
+    setLeads(prev => {
+      const isNowActive = !updated.is_archived;
+      const wasAlreadyActive = prev.some(l => l.id === updated.id);
+
+      if (isNowActive && !wasAlreadyActive) {
+        // El lead vuelve a la vida: se inserta en la lista y 
+        // el Kanban lo filtra por su 'stage' original. 
+        return [updated, ...prev];
+      } else if (!isNowActive) {
+        // El lead se va al archivo 
+        return prev.filter(l => l.id !== updated.id);
+      }
+      // Actualización normal de datos 
+      return prev.map(l => l.id === updated.id ? updated : l);
+    });
+  };
+
+  /** Cierre de venta o renta: etapa, timeline, inventario y renta en una sola transacción del servidor. */
+  const closeLeadWithInventory = async (request: CloseLeadRequest): Promise<CloseLeadResult> => {
+    const { data, error } = await supabase.rpc('close_lead_with_inventory', request);
+    if (error) {
+      console.error('Error de Supabase al cerrar la oportunidad:', error);
+      throw error;
+    }
+    const result = data as CloseLeadResult | null;
+    if (!result?.lead || result.lead.id !== request.p_lead_id || result.lead.stage !== 'Cierre') {
+      throw new Error('Supabase no confirmó el cierre');
+    }
+    applyLead(result.lead);
+    return result;
+  };
+
   const updateLead = async (id: string, updates: Partial<Lead>) => {
     try {
       const changesStage = updates.stage !== undefined || updates.pmo_stage !== undefined;
@@ -62,24 +96,7 @@ export function useSupabaseLeads() {
         throw error;
       }
       
-      if (data) {
-        const updated: Lead = data;
-        setLeads(prev => {
-          const isNowActive = !updated.is_archived;
-          const wasAlreadyActive = prev.some(l => l.id === id);
-
-          if (isNowActive && !wasAlreadyActive) {
-            // El lead vuelve a la vida: se inserta en la lista y 
-            // el Kanban lo filtra por su 'stage' original. 
-            return [updated, ...prev];
-          } else if (!isNowActive) {
-            // El lead se va al archivo 
-            return prev.filter(l => l.id !== id);
-          }
-          // Actualización normal de datos 
-          return prev.map(l => l.id === id ? updated : l);
-        });
-      }
+      if (data) applyLead(data as Lead);
       return data;
     } catch (err: any) {
       setError(err.message);
@@ -149,5 +166,5 @@ export function useSupabaseLeads() {
     };
   }, [fetchLeads, user]);
 
-  return { leads, loading, error, fetchLeads, createLead, updateLead, fetchArchivedLeads };
+  return { leads, loading, error, fetchLeads, createLead, updateLead, closeLeadWithInventory, fetchArchivedLeads };
 }

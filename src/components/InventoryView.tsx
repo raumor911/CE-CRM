@@ -295,6 +295,7 @@ export const InventoryView: React.FC = () => {
       case 'Reservado': return 'bg-amber-50 text-amber-700 border-amber-100';
       case 'Rentada':
       case 'Rentado': return 'bg-blue-50 text-blue-700 border-blue-100';
+      case 'En modificación': return 'bg-cyan-50 text-cyan-700 border-cyan-100';
       case 'Vendido': return 'bg-zinc-900 text-white border-zinc-800';
       case 'Mantenimiento': return 'bg-purple-50 text-purple-700 border-purple-100';
       case 'Fuera de servicio': return 'bg-rose-50 text-rose-700 border-rose-100';
@@ -423,9 +424,7 @@ export const InventoryView: React.FC = () => {
                               ['all', 'Todas'],
                               ['Patio principal', 'Patio principal'],
                               ['Taller', 'Taller'],
-                              ['Cliente', 'Cliente'],
-                              ['En traslado', 'En traslado'],
-                              ['Proveedor', 'Proveedor'],
+                              ['Instalaciones del cliente', 'Instalaciones del cliente'],
                               ['Otra ubicación', 'Otra ubicación']
                             ]}
                           />
@@ -439,6 +438,7 @@ export const InventoryView: React.FC = () => {
                               ['Disponible', 'Disponible'],
                               ['Reservada', 'Reservada'],
                               ['Rentada', 'Rentada'],
+                              ['En modificación', 'En modificación'],
                               ['Vendido', 'Vendido'],
                               ['Mantenimiento', 'Mantenimiento'],
                               ['Fuera de servicio', 'Fuera de servicio'],

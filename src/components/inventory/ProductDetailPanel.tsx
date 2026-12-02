@@ -75,6 +75,8 @@ export const ProductDetailPanel: React.FC<ProductDetailPanelProps> = ({
       case 'Rentada':
       case 'Rentado':
         return { bg: 'bg-blue-500/10', text: 'text-blue-700', border: 'border-blue-200', label: 'Rentada' };
+      case 'En modificación':
+        return { bg: 'bg-cyan-500/10', text: 'text-cyan-700', border: 'border-cyan-200', label: 'En modificación' };
       case 'Vendido':
         return { bg: 'bg-zinc-900/10', text: 'text-zinc-900', border: 'border-zinc-300', label: 'Vendido' };
       case 'Mantenimiento':
@@ -191,8 +193,13 @@ export const ProductDetailPanel: React.FC<ProductDetailPanelProps> = ({
 
   const productTypes: ProductType[] = ['20 DC', '40 DC', '40 HC', 'Oficina'];
   const conditions: ProductCondition[] = ['Nuevo', 'Usado'];
-  const locations: ProductLocation[] = ['Patio principal', 'Taller', 'Cliente', 'En traslado', 'Proveedor', 'Otra ubicación'];
-  const operationalStatuses: ProductOperationalStatus[] = ['Disponible', 'Reservada', 'Rentada', 'Vendido', 'Mantenimiento', 'Fuera de servicio', 'En retorno', 'Inspección'];
+  // La base solo permite oficinas en patio o con el cliente, y no admite oficinas en modificación.
+  const isOffice = (formData.product_type ?? product.product_type) === 'Oficina';
+  const locations: ProductLocation[] = isOffice
+    ? ['Patio principal', 'Instalaciones del cliente']
+    : ['Patio principal', 'Taller', 'Instalaciones del cliente', 'Otra ubicación'];
+  const operationalStatuses = (['Disponible', 'Reservada', 'Rentada', 'En modificación', 'Vendido', 'Mantenimiento', 'Fuera de servicio', 'En retorno', 'Inspección'] as ProductOperationalStatus[])
+    .filter(status => !(isOffice && status === 'En modificación'));
 
   return (
     <AnimatePresence>
