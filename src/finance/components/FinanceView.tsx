@@ -9,10 +9,14 @@ import {
   WalletCards,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useAnnualFinancialSummary } from '../hooks/useAnnualFinancialSummary';
 import { useFinanceModule } from '../hooks/useFinanceModule';
+import { FinanceAnnualSummaryPanel } from './FinanceAnnualSummaryPanel';
 import { FinanceHeader } from './FinanceHeader';
 import { FinanceNavigation, FinanceTabId } from './FinanceNavigation';
 import { FinancePeriodSelector } from './FinancePeriodSelector';
+import { FinanceSummaryModeToggle, FinanceSummaryMode } from './FinanceSummaryModeToggle';
+import { FinanceYearSelector } from './FinanceYearSelector';
 import { monthLabel, EmptyState, FinanceCard } from './shared';
 import { FinanceSummaryTab } from './tabs/FinanceSummaryTab';
 import { FinanceExpensesTab } from './tabs/FinanceExpensesTab';
@@ -39,6 +43,11 @@ export const FinanceView: React.FC = () => {
   const finance = useFinanceModule(user?.id || null);
   const [activeTab, setActiveTab] = useState<FinanceTabId>('summary');
   const [feedback, setFeedback] = useState<FeedbackState>(null);
+  const [summaryMode, setSummaryMode] = useState<FinanceSummaryMode>('monthly');
+  const [summaryYear, setSummaryYear] = useState(() => new Date().getFullYear());
+  const showAnnual = activeTab === 'summary' && summaryMode === 'annual';
+  const showMonthly = activeTab === 'summary' && summaryMode === 'monthly';
+  const annual = useAnnualFinancialSummary(summaryYear, showAnnual);
 
   useEffect(() => {
     if (finance.error) {
@@ -54,9 +63,9 @@ export const FinanceView: React.FC = () => {
       <FinanceHeader
         title="Operacion financiera por flujo real"
         subtitle="FinanceView ahora orquesta el layout, el periodo y la composicion modular de cada flujo financiero."
-        loading={finance.loading}
+        loading={showAnnual ? annual.loading : finance.loading}
         saving={finance.saving}
-        onRefresh={() => finance.refresh()}
+        onRefresh={() => (showAnnual ? annual.refresh() : finance.refresh())}
         feedback={feedback}
       >
         <button
@@ -71,19 +80,34 @@ export const FinanceView: React.FC = () => {
           <Lock size={16} />
           <span className="hidden sm:inline">Bloquear</span>
         </button>
-        <FinancePeriodSelector value={finance.period} onChange={finance.setPeriod} />
+        {showAnnual ? (
+          <FinanceYearSelector value={summaryYear} onChange={setSummaryYear} />
+        ) : (
+          <FinancePeriodSelector value={finance.period} onChange={finance.setPeriod} />
+        )}
       </FinanceHeader>
 
       <FinanceNavigation tabs={tabs} activeTab={activeTab} onChange={setActiveTab} />
 
-      {finance.loading && !finance.summary && activeTab === 'summary' ? (
+      {activeTab === 'summary' ? <FinanceSummaryModeToggle value={summaryMode} onChange={setSummaryMode} /> : null}
+
+      {showAnnual ? (
+        <FinanceAnnualSummaryPanel
+          summary={annual.summary}
+          loading={annual.loading}
+          error={annual.error}
+          onReload={() => void annual.refresh()}
+        />
+      ) : null}
+
+      {finance.loading && !finance.summary && showMonthly ? (
         <div className="flex min-h-[280px] flex-col items-center justify-center gap-3 rounded-3xl border border-slate-200 bg-white">
           <Loader2 size={28} className="animate-spin text-slate-400" />
           <p className="text-sm font-semibold text-slate-500">Cargando informacion financiera...</p>
         </div>
       ) : null}
 
-      {!finance.loading && !finance.summary && activeTab === 'summary' ? (
+      {!finance.loading && !finance.summary && showMonthly ? (
         <FinanceCard
           title="Sin datos"
           subtitle={finance.resourceErrors.summary || 'No fue posible consolidar el periodo.'}
@@ -92,7 +116,7 @@ export const FinanceView: React.FC = () => {
         </FinanceCard>
       ) : null}
 
-      {finance.summary && activeTab === 'summary' ? (
+      {finance.summary && showMonthly ? (
         <FinanceSummaryTab finance={finance} periodLabel={periodLabel} onSuccess={setSuccess} />
       ) : null}
 
