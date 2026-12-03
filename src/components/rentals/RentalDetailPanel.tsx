@@ -9,6 +9,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { RentalWithItems, RentalActivity, RentalItem } from '../../hooks/useRentals';
 import { cn, formatCurrency, formatLocalDate, buildWhatsAppUrl } from '../../lib/utils';
+import { rentalDisplayStatus } from '../../lib/rentalStatus';
 import { differenceInDays, startOfDay } from 'date-fns';
 import { parseLocalDate } from '../../lib/utils';
 
@@ -130,9 +131,9 @@ export const RentalDetailPanel: React.FC<RentalDetailPanelProps> = ({
                   <div className="flex items-center gap-2">
                     <span className={cn(
                       "px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-widest border shadow-sm",
-                      getStatusColor(rental.status)
+                      getStatusColor(rentalDisplayStatus(rental))
                     )}>
-                      {getStatusLabel(rental.status)}
+                      {getStatusLabel(rentalDisplayStatus(rental))}
                     </span>
                     {paymentStatus && (
                       <span className={cn(

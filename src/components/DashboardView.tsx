@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { Lead } from '../types';
 import { cn, formatCurrency } from '../lib/utils';
+import { countsInMonthlyValue, rentalDisplayStatus } from '../lib/rentalStatus';
 import { useRentals } from '../hooks/useRentals';
 import { useClosedSales } from '../hooks/useClosedSales';
 import { motion, AnimatePresence } from 'motion/react';
@@ -422,7 +423,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ leads }) => {
   const activeRentalsValue = useMemo(() => {
     let totalVAT = 0;
     rentals.forEach(rental => {
-      if (rental.status === 'active') {
+      if (countsInMonthlyValue(rental)) {
         const rentalTotal = rental.monthly_amount_total || rental.items?.reduce((sum, item) => sum + (Number(item.monthly_total) || 0), 0) || 0;
         totalVAT += Number(rentalTotal);
       }
@@ -476,7 +477,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ leads }) => {
     { 
       label: 'Valor Mensual Rentas', 
       value: formatCurrency(activeRentalsValue), 
-      sub: `${rentals.filter(r => r.status === 'active').length} rentas activas`,
+      sub: `${rentals.filter(r => rentalDisplayStatus(r) === 'active').length} activas · ${rentals.filter(r => countsInMonthlyValue(r)).length} en el valor`,
       icon: Building2, 
       color: 'text-cyan-600', 
       bg: 'bg-cyan-50' 
