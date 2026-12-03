@@ -214,7 +214,7 @@ export interface RentalPayment {
   payment_period: string;
   payment_due_date: string;
   expected_amount: number;
-  status: 'pending_confirmation' | 'confirmed';
+  status: 'pending_confirmation' | 'confirmed' | 'cancelled';
   confirmed_at: string | null;
   receipt_url: string | null;
   notes: string | null;

@@ -1,3 +1,4 @@
+import { businessPeriod } from '../../lib/businessTime';
 import { endOfMonth, format, startOfMonth } from 'date-fns';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { financeService } from '../services/financeService';
@@ -23,7 +24,7 @@ import {
   FinanceRecurringOccurrence,
 } from '../types';
 
-const getInitialPeriod = () => format(new Date(), 'yyyy-MM');
+const getInitialPeriod = () => businessPeriod().slice(0, 7);
 
 const parsePeriod = (period: string) => {
   const [yearValue, monthValue] = period.split('-');

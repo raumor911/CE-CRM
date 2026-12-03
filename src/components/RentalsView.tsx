@@ -51,6 +51,10 @@ import { es } from 'date-fns/locale';
 import { motion, AnimatePresence } from 'motion/react';
 import { RentalDetailPanel } from './rentals/RentalDetailPanel';
 import { rentalDisplayStatus, rentalGroupStatusLabel } from '../lib/rentalStatus';
+import { buildRentalBridge } from '../lib/rentalSchedule';
+import { businessDate, monthEndDate } from '../lib/businessTime';
+import { loadConfirmedLeads, realAdvance } from '../finance/adapters/confirmedLeadPayments';
+import { RentalBridgePanel } from './rentals/RentalBridgePanel';
 
 
 
@@ -71,6 +75,7 @@ export const RentalsView: React.FC = () => {
   const { 
     rentals, 
     loading, 
+    error: rentalsError,
     fetchRentals,
     getRentalActivities,
     addRentalActivity,
@@ -94,6 +99,7 @@ export const RentalsView: React.FC = () => {
     hasPeriodChanged,
     acknowledgePeriodChange,
     ensureCurrentMonthPayments,
+    error: paymentsError,
     confirmMonthlyPayment,
     registerPaymentFollowUp,
     getPaymentFollowUps
@@ -103,7 +109,6 @@ export const RentalsView: React.FC = () => {
   const [paymentToValidate, setPaymentToValidate] = useState<RentalPayment | null>(null);
   const [paymentToFollowUp, setPaymentToFollowUp] = useState<RentalPayment | null>(null);
   const [followUpsMap, setFollowUpsMap] = useState<Record<string, RentalActivity>>({});
-  const activeRentalsCountRef = React.useRef(0);
   
   // Activities
   const [activities, setActivities] = useState<RentalActivity[]>([]);
@@ -206,24 +211,36 @@ export const RentalsView: React.FC = () => {
     fetchRentals();
   }, [fetchRentals]);
 
-  useEffect(() => {
-    const activeRentals = rentals.filter(r => r.status === 'active');
-    let shouldUpdate = false;
-    
-    if (activeRentals.length > 0 && activeRentals.length !== activeRentalsCountRef.current) {
-      shouldUpdate = true;
-      activeRentalsCountRef.current = activeRentals.length;
-    }
-    
-    if (hasPeriodChanged && activeRentals.length > 0) {
-      shouldUpdate = true;
-      acknowledgePeriodChange();
-    }
+  // Cambia con cualquier dato que altere el cobro, no solo con la cantidad de rentas.
+  const billingSignature = rentals
+    .map(r => [r.id, r.status, r.monthly_amount_total, r.start_date, r.contractual_end_date].join(':'))
+    .join('|');
 
-    if (shouldUpdate) {
-      ensureCurrentMonthPayments(currentPeriod, activeRentals);
-    }
-  }, [rentals, currentPeriod, hasPeriodChanged, ensureCurrentMonthPayments, acknowledgePeriodChange]);
+  useEffect(() => {
+    if (hasPeriodChanged) acknowledgePeriodChange();
+    ensureCurrentMonthPayments(currentPeriod);
+  }, [billingSignature, currentPeriod, hasPeriodChanged, ensureCurrentMonthPayments, acknowledgePeriodChange]);
+
+  // Anticipos reales confirmados este mes: se muestran aparte, no dentro de la mensualidad recurrente.
+  const [initialPayments, setInitialPayments] = useState<{ count: number; amount: number } | null>(null);
+  useEffect(() => {
+    let current = true;
+    loadConfirmedLeads(currentPeriod, monthEndDate(currentPeriod))
+      .then(({ rentals: leads }) => {
+        const amounts = leads.map(realAdvance).filter(amount => amount > 0);
+        if (current) setInitialPayments({ count: amounts.length, amount: amounts.reduce((sum, amount) => sum + amount, 0) });
+      })
+      .catch(err => {
+        console.error('Error fetching initial rental payments:', err);
+        if (current) setInitialPayments(null);
+      });
+    return () => { current = false; };
+  }, [currentPeriod, billingSignature]);
+
+  const bridge = useMemo(
+    () => buildRentalBridge(rentals, payments, currentPeriod, businessDate(new Date())),
+    [rentals, payments, currentPeriod],
+  );
 
   useEffect(() => {
     if (payments.length > 0) {
@@ -324,11 +341,13 @@ export const RentalsView: React.FC = () => {
   };
 
   const paymentStateMap = useMemo(() => {
-    const map = new Map<string, { state: 'pending' | 'confirmed' | 'not_applicable', payment: RentalPayment | null }>();
+    const map = new Map<string, { state: 'pending' | 'confirmed' | 'cancelled' | 'not_applicable', payment: RentalPayment | null }>();
     rentals.forEach(r => {
        const p = payments.find(pay => pay.rental_id === r.id);
        if (!p) {
          map.set(r.id, { state: 'not_applicable', payment: null });
+       } else if (p.status === 'cancelled') {
+         map.set(r.id, { state: 'cancelled', payment: p });
        } else if (p.status === 'pending_confirmation') {
          map.set(r.id, { state: 'pending', payment: p });
        } else {
@@ -462,7 +481,7 @@ export const RentalsView: React.FC = () => {
 
       clientRentals.forEach(r => {
         const pState = paymentStateMap.get(r.id)?.state || 'not_applicable';
-        if (pState !== 'not_applicable') applicableCount++;
+        if (pState !== 'not_applicable' && pState !== 'cancelled') applicableCount++;
         if (pState === 'pending') pendingCount++;
       });
 
@@ -539,6 +558,7 @@ export const RentalsView: React.FC = () => {
     switch (state) {
       case 'confirmed': return 'text-emerald-700 bg-emerald-50 ring-emerald-600/20';
       case 'pending': return 'text-amber-700 bg-amber-50 ring-amber-600/20';
+      case 'cancelled': return 'text-rose-700 bg-rose-50 ring-rose-600/20';
       case 'not_applicable': return 'text-gray-600 bg-gray-50 ring-gray-500/20';
       default: return 'text-gray-700 bg-gray-50 ring-gray-600/20';
     }
@@ -548,6 +568,7 @@ export const RentalsView: React.FC = () => {
     switch (state) {
       case 'confirmed': return 'Al corriente';
       case 'pending': return 'Pendiente';
+      case 'cancelled': return 'Pago cancelado';
       case 'not_applicable': return 'Sin pago este mes';
       default: return state;
     }
@@ -583,8 +604,16 @@ export const RentalsView: React.FC = () => {
             icon={payments.filter(p => p.status === 'pending_confirmation').length > 0 ? <CreditCard className="w-4 h-4 text-amber-600" /> : <CheckCircle2 className="w-4 h-4 text-green-600" />} 
             color={payments.filter(p => p.status === 'pending_confirmation').length > 0 ? "amber" : "green"} 
           />
-          <KpiCard title="Valor mensual" value={formatCurrency(expected)} icon={<DollarSign className="w-4 h-4 text-green-600" />} color="green" />
+          <KpiCard title="Cartera activa mensual" value={formatCurrency(bridge.portfolio.amount)} icon={<DollarSign className="w-4 h-4 text-green-600" />} color="green" />
         </div>
+
+        {(paymentsError || rentalsError) && (
+          <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700">
+            {paymentsError || rentalsError}
+          </p>
+        )}
+
+        <RentalBridgePanel bridge={bridge} initialPayments={initialPayments} />
 
         {/* Main Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -648,6 +677,7 @@ export const RentalsView: React.FC = () => {
                     ) : (
                       filteredPayments.map((payment) => {
                         const isConfirmed = payment.status === 'confirmed';
+                        const isCancelled = payment.status === 'cancelled';
                         return (
                           <tr key={payment.id} className="hover:bg-zinc-50 transition-colors cursor-pointer group" onClick={() => setSelectedRentalId(payment.rental_id)}>
                             <td className="px-6 py-4 font-bold text-zinc-900">{payment.client}</td>
@@ -661,8 +691,10 @@ export const RentalsView: React.FC = () => {
                             </td>
                             <td className="px-6 py-4 text-zinc-900 font-bold text-right">{formatCurrency(payment.expected_amount)}</td>
                             <td className="px-6 py-4 text-right space-x-2">
-                              {!isConfirmed ? (
-                                <button 
+                              {isCancelled ? (
+                                <span className="text-[10px] font-black uppercase tracking-widest text-rose-600">Cancelado</span>
+                              ) : !isConfirmed ? (
+                                <button
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setPaymentToValidate(payment);
@@ -701,6 +733,7 @@ export const RentalsView: React.FC = () => {
                 ) : (
                   filteredPayments.map((payment) => {
                     const isConfirmed = payment.status === 'confirmed';
+                    const isCancelled = payment.status === 'cancelled';
                     const isVencido = payment.status === 'pending_confirmation' && payment.payment_due_date && (parseLocalDate(payment.payment_due_date)?.getTime() || Infinity) < new Date().setHours(0,0,0,0);
                     
                     return (
@@ -731,15 +764,17 @@ export const RentalsView: React.FC = () => {
                             <p className="font-black text-zinc-900 text-base">{formatCurrency(payment.expected_amount)}</p>
                             <span className={cn(
                               "inline-block px-2 py-0.5 rounded-lg text-[8px] font-black uppercase tracking-widest mt-1.5 border shadow-sm",
-                              isConfirmed ? "bg-emerald-50 text-emerald-600 border-emerald-100" : "bg-amber-50 text-amber-600 border-amber-100"
+                              isConfirmed ? "bg-emerald-50 text-emerald-600 border-emerald-100" : isCancelled ? "bg-rose-50 text-rose-600 border-rose-100" : "bg-amber-50 text-amber-600 border-amber-100"
                             )}>
-                              {isConfirmed ? 'Confirmado' : 'Pendiente'}
+                              {isConfirmed ? 'Confirmado' : isCancelled ? 'Cancelado' : 'Pendiente'}
                             </span>
                           </div>
                         </div>
                         
                         <div className="flex gap-2.5">
-                          {!isConfirmed ? (
+                          {isCancelled ? (
+                            <span className="flex-1 text-center text-[10px] font-black uppercase tracking-widest text-rose-600 py-4">Cancelado</span>
+                          ) : !isConfirmed ? (
                             <button 
                               onClick={(e) => {
                                 e.stopPropagation();

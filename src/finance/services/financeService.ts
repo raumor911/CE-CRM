@@ -1,3 +1,4 @@
+import { businessDate } from '../../lib/businessTime';
 import {
   addDays,
   addMonths,
@@ -1531,8 +1532,7 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
 
   // Solo lectura: reutiliza el resumen mensual y nunca crea, cierra ni paga periodos.
   const getAnnualFinancialSummary = async (year: number): Promise<FinanceAnnualSummary> => {
-    const today = now();
-    const currentYear = today.getFullYear();
+    const [currentYear, currentMonth] = businessDate(now()).split('-').map(Number);
     if (!Number.isInteger(year) || year < FIRST_ANNUAL_SUMMARY_YEAR) {
       throw new Error('El año del balance anual no es valido.');
     }
@@ -1541,7 +1541,7 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
     }
 
     const isYearToDate = year === currentYear;
-    const throughMonth = isYearToDate ? today.getMonth() + 1 : 12;
+    const throughMonth = isYearToDate ? currentMonth : 12;
     const monthNumbers = Array.from({ length: throughMonth }, (_, index) => index + 1);
 
     // Un mes por consulta: una renta activa debe contar en cada mes. Cualquier error rechaza todo el año.

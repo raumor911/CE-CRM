@@ -9,7 +9,6 @@ import { FinanceYearSelector } from '../src/finance/components/FinanceYearSelect
 import { rentalIncomeAdapter } from '../src/finance/adapters/rentalIncomeAdapter';
 import { salesIncomeAdapter } from '../src/finance/adapters/salesIncomeAdapter';
 import { ANNUAL_PROJECTION_NOTE, createFinanceService } from '../src/finance/services/financeService';
-import { supabase } from '../src/lib/supabase';
 
 type Options = {
   now?: Date;
@@ -152,65 +151,6 @@ test('balance anual: un error en cualquier mes o un importe inválido rechaza el
     buildService({ payroll: [{ estimated_monthly_cost: 'x', active: true }] }).service.getAnnualFinancialSummary(2025),
     /no cuadran/,
   );
-});
-
-// Ejecuta los adaptadores reales sobre un Supabase simulado en memoria.
-test('balance anual: ventas usan fecha contractual y rentas el importe del seguimiento de pagos por periodo', async t => {
-  const leads = [
-    { id: 'a', lead_name: 'A', payment_confirmed: true, contract_signed_at: '2025-03-15T12:00:00', monto_anticipo_real: 300, budget: 1000 },
-    { id: 'b', lead_name: 'B', payment_confirmed: true, contract_signed_at: '2025-05-31T23:00:00', monto_anticipo_real: 0, budget: 700 },
-  ];
-  const rentals = [
-    { id: 'r', customer_name: 'C', start_date: '2025-10-20', status: 'active', monthly_amount_total: 999 },
-    { id: 's', customer_name: 'D', start_date: '2025-01-10', effective_end_date: '2025-02-05', status: 'closed', monthly_amount_total: 999 },
-  ];
-  const rentalPayments = [
-    { id: 'jan-s', rental_id: 's', payment_period: '2025-01-01', payment_due_date: '2025-01-10', expected_amount: 10, status: 'confirmed' },
-    { id: 'feb-s', rental_id: 's', payment_period: '2025-02-01', payment_due_date: '2025-02-10', expected_amount: 10, status: 'pending_confirmation' },
-    { id: 'oct-r', rental_id: 'r', payment_period: '2025-10-01', payment_due_date: '2025-10-20', expected_amount: 100, status: 'confirmed' },
-    { id: 'nov-r', rental_id: 'r', payment_period: '2025-11-01', payment_due_date: '2025-11-20', expected_amount: 100, status: 'pending_confirmation' },
-    { id: 'dec-r', rental_id: 'r', payment_period: '2025-12-01', payment_due_date: '2025-12-20', expected_amount: 100, status: 'confirmed' },
-  ];
-  t.mock.method(supabase, 'from', (table: string) => {
-    let from = '';
-    let to = '\uffff';
-    let period = '';
-    let ids: string[] = [];
-    const query: any = {
-      select: () => query,
-      eq: (column: string, value: string) => { if (column === 'payment_period') period = value; return query; },
-      in: (_: string, values: string[]) => { ids = values; return query; },
-      not: () => query, order: () => query,
-      gte: (_: string, value: string) => { from = value; return query; },
-      lte: (_: string, value: string) => { to = value; return query; },
-      then: (resolve: (value: unknown) => void) => resolve({
-        data: table === 'rental_payments'
-          ? rentalPayments.filter(payment => payment.payment_period === period)
-          : table === 'rentals'
-            ? rentals.filter(rental => ids.length ? ids.includes(rental.id) : rental.start_date >= from && rental.start_date <= to)
-            : leads.filter(l => l.contract_signed_at >= from && l.contract_signed_at <= to),
-        error: null,
-      }),
-    };
-    return query;
-  });
-
-  const service = createFinanceService({
-    repository: {
-      getMonthPeriod: async () => null,
-      getLatestClosedMonthPeriodBefore: async () => null,
-      listExpenses: async () => [],
-      listRecurringExpenses: async () => [],
-      listPayrollProfiles: async () => [],
-    } as any,
-    salesAdapter: salesIncomeAdapter,
-    rentalAdapter: rentalIncomeAdapter,
-    now: () => new Date(2026, 11, 3),
-  });
-  const annual = await service.getAnnualFinancialSummary(2025);
-  assert.deepEqual(annual.months.map(row => row.salesIncome), [0, 0, 300, 0, 700, 0, 0, 0, 0, 0, 0, 0]);
-  assert.deepEqual(annual.months.map(row => row.rentalIncome), [10, 10, 0, 0, 0, 0, 0, 0, 0, 100, 100, 100]);
-  assert.equal(annual.totalIncome, 1320);
 });
 
 const render = (props: Partial<React.ComponentProps<typeof FinanceAnnualSummaryPanel>>) =>

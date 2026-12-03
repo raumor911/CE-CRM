@@ -1,3 +1,4 @@
+import { businessPeriod } from '../../lib/businessTime';
 import React from 'react';
 
 const YEARS_LISTED = 6;
@@ -7,7 +8,7 @@ export const FinanceYearSelector: React.FC<{
   onChange: (next: number) => void;
 }> = ({ value, onChange }) => {
   // Solo año actual y anteriores: los años futuros no son seleccionables.
-  const currentYear = new Date().getFullYear();
+  const currentYear = Number(businessPeriod().slice(0, 4));
 
   return (
     <select

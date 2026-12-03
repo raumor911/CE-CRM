@@ -1,3 +1,4 @@
+import { businessPeriod } from '../../lib/businessTime';
 import React, { useEffect, useState } from 'react';
 import {
   BriefcaseBusiness,
@@ -44,7 +45,7 @@ export const FinanceView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<FinanceTabId>('summary');
   const [feedback, setFeedback] = useState<FeedbackState>(null);
   const [summaryMode, setSummaryMode] = useState<FinanceSummaryMode>('monthly');
-  const [summaryYear, setSummaryYear] = useState(() => new Date().getFullYear());
+  const [summaryYear, setSummaryYear] = useState(() => Number(businessPeriod().slice(0, 4)));
   const showAnnual = activeTab === 'summary' && summaryMode === 'annual';
   const showMonthly = activeTab === 'summary' && summaryMode === 'monthly';
   const annual = useAnnualFinancialSummary(summaryYear, showAnnual);

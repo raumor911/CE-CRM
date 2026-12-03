@@ -1,9 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import { format, startOfMonth } from 'date-fns';
+import { businessPeriod } from '../lib/businessTime';
 
-export const getBillingPeriod = (now: Date) => {
-  return format(startOfMonth(now), 'yyyy-MM-01');
-};
+export const getBillingPeriod = (now: Date) => businessPeriod(now);
 
 export const useCurrentBillingPeriod = () => {
   const [currentPeriod, setCurrentPeriod] = useState(() => getBillingPeriod(new Date()));

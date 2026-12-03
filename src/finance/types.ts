@@ -291,33 +291,16 @@ export interface FinanceEvent {
   created_at: string;
 }
 
-export interface FinanceRentalFiscalSource {
-  subtotal: number | null;
-  tax: number | null;
-  parentTotal: number | null;
-  lines: Array<{
-    id: string;
-    description: string;
-    quantity: number;
-    /** Precio unitario sin IVA; tax y total son del renglón. */
-    subtotal: number | null;
-    tax: number | null;
-    total: number | null;
-  }>;
-}
-
 export interface FinanceCollectedIncomeItem {
-  fiscal?: FinanceRentalFiscalSource;
   source_id: string;
   source_type: 'SALE' | 'RENTAL';
   label: string;
   amount: number;
   collected_at: string;
   payment_period?: string | null;
-  payment_due_date?: string | null;
-  payment_status?: 'pending_confirmation' | 'confirmed' | null;
+  payment_status?: 'confirmed' | null;
   rental_id?: string | null;
-  concept?: 'FIRST_PAYMENT';
+  concept?: 'INITIAL_PAYMENT';
   notes?: string;
 }
 
