@@ -70,6 +70,23 @@ type ContainerPurchaseInput = AuditMeta & {
   notes?: string;
 };
 
+export type ContainerPurchaseCostInput = AuditMeta & Pick<ContainerPurchaseInput,
+  | 'acquisition_amount' | 'acquisition_date' | 'supplier_name' | 'acquisition_payment_method'
+  | 'acquisition_reference' | 'acquisition_receipt_url' | 'freight_amount' | 'freight_date'
+  | 'freight_supplier_name' | 'freight_payment_method' | 'freight_reference' | 'freight_receipt_url'
+> & {
+  inventoryItemId: string;
+  internalId: string;
+};
+
+// Códigos de fin_expense_categories.
+const CONTAINER_PURCHASE_CATEGORY = 'CONTAINER_PURCHASE';
+const INVENTORY_PURCHASE_CATEGORY = 'INVENTORY_PURCHASE';
+const FREIGHT_CATEGORY = 'DIRECT_FREIGHT';
+
+export const isPurchaseExpense = (expense: Pick<FinanceExpense, 'categoryId'>) =>
+  expense.categoryId === CONTAINER_PURCHASE_CATEGORY || expense.categoryId === INVENTORY_PURCHASE_CATEGORY;
+
 type ModificationCostInput = AuditMeta & {
   concept: string;
   amount: number;
@@ -1078,10 +1095,133 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
     return { period: updated, expense };
   };
 
-  const registerContainerPurchase = async (input: ContainerPurchaseInput) => {
-    if (input.acquisition_amount <= 0) {
+  const validatePurchaseAmounts = (input: Pick<ContainerPurchaseInput, 'acquisition_amount' | 'acquisition_date' | 'freight_amount'>) => {
+    if (!Number.isFinite(input.acquisition_amount) || input.acquisition_amount <= 0) {
       throw new Error('La compra del container debe ser mayor a cero.');
     }
+    if (!input.acquisition_date) {
+      throw new Error('La fecha de compra es obligatoria.');
+    }
+    const freight = input.freight_amount ?? 0;
+    if (!Number.isFinite(freight) || freight < 0) {
+      throw new Error('El flete no puede ser negativo.');
+    }
+  };
+
+  const resolvePurchaseCategories = async (freightAmount?: number) => ({
+    purchase: await resolveExpenseCategoryIdByCode(CONTAINER_PURCHASE_CATEGORY),
+    freight: freightAmount ? await resolveExpenseCategoryIdByCode(FREIGHT_CATEGORY) : null,
+  });
+
+  const listContainerPurchaseExpenses = async (inventoryItemId: string) =>
+    (await repository.listExpenses()).filter(
+      expense =>
+        expense.relatedInventoryItemId === inventoryItemId &&
+        expense.status !== 'CANCELLED' &&
+        (isPurchaseExpense(expense) || expense.categoryId === FREIGHT_CATEGORY)
+    );
+
+  const createPurchaseExpense = async (
+    input: ContainerPurchaseCostInput,
+    expense: Pick<FinanceExpenseDraft, 'concept' | 'amount' | 'expenseDate' | 'categoryId' | 'supplierName' | 'paymentMethod' | 'reference' | 'receiptUrl'>,
+    correlationId: string
+  ) => {
+    const meta = { userId: input.userId, correlationId };
+    const created = await createExpense(
+      {
+        ...expense,
+        status: 'PAID',
+        paymentDate: expense.expenseDate,
+        paidAmount: expense.amount,
+        sourceType: 'INVENTORY_PURCHASE',
+        correlationId,
+        relatedInventoryItemId: input.inventoryItemId,
+        links: [{ entityType: 'INVENTORY_ITEM', entityId: input.inventoryItemId, linkRole: 'PRIMARY' }],
+      },
+      meta
+    );
+
+    try {
+      await allocateExpense(created.id, 'INVENTORY_ITEM', input.inventoryItemId, expense.amount, meta);
+    } catch (error) {
+      console.error('No fue posible asignar el egreso al activo:', error);
+      throw new Error(`El egreso "${created.concept}" sí quedó registrado, pero no se asignó al costo del activo. No lo captures de nuevo.`);
+    }
+
+    return created;
+  };
+
+  // Compra de un contenedor que ya existe en inventario.
+  const registerContainerPurchaseCost = async (input: ContainerPurchaseCostInput) => {
+    validatePurchaseAmounts(input);
+    const categories = await resolvePurchaseCategories(input.freight_amount);
+
+    const previous = await listContainerPurchaseExpenses(input.inventoryItemId);
+    if (previous.some(isPurchaseExpense)) {
+      throw new Error(`${input.internalId} ya tiene una compra registrada.`);
+    }
+    if (categories.freight && previous.some(expense => expense.categoryId === categories.freight)) {
+      throw new Error(`${input.internalId} ya tiene un flete registrado; deja el flete vacío.`);
+    }
+
+    const correlationId = input.correlationId || generateCorrelationId();
+    const acquisitionExpense = await createPurchaseExpense(
+      input,
+      {
+        concept: `Compra de ${input.internalId}`,
+        amount: input.acquisition_amount,
+        expenseDate: input.acquisition_date,
+        categoryId: categories.purchase,
+        supplierName: input.supplier_name,
+        paymentMethod: input.acquisition_payment_method,
+        reference: input.acquisition_reference,
+        receiptUrl: input.acquisition_receipt_url,
+      },
+      correlationId
+    );
+
+    let freightExpense: FinanceExpense | null = null;
+    if (input.freight_amount && categories.freight) {
+      try {
+        freightExpense = await createPurchaseExpense(
+          input,
+          {
+            concept: `Flete de ${input.internalId}`,
+            amount: input.freight_amount,
+            expenseDate: input.freight_date || input.acquisition_date,
+            categoryId: categories.freight,
+            supplierName: input.freight_supplier_name || input.supplier_name,
+            paymentMethod: input.freight_payment_method,
+            reference: input.freight_reference,
+            receiptUrl: input.freight_receipt_url,
+          },
+          correlationId
+        );
+      } catch (error) {
+        console.error('No fue posible completar el flete:', error);
+        throw new Error('La compra sí quedó registrada, pero el flete no se completó. Revisa Finanzas → Egresos antes de capturarlo.');
+      }
+    }
+
+    await createEvent(
+      'FIN_CONTAINER_PURCHASE_CREATED',
+      'INVENTORY_ITEM',
+      input.inventoryItemId,
+      {
+        acquisition_expense_id: acquisitionExpense.id,
+        freight_expense_id: freightExpense?.id || null,
+      },
+      { userId: input.userId, correlationId }
+    );
+
+    return { acquisitionExpense, freightExpense };
+  };
+
+  // Alta de un contenedor nuevo junto con su compra.
+  const registerContainerPurchase = async (input: ContainerPurchaseInput) => {
+    validatePurchaseAmounts(input);
+    // Se validan las categorías antes del alta para no dejar un activo sin costo.
+    await resolvePurchaseCategories(input.freight_amount);
 
     const correlationId = input.correlationId || generateCorrelationId();
     const inventoryItem = await repository.registerInventoryProduct({
@@ -1096,87 +1236,25 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
       notes: input.notes || null,
     });
 
-    await createEvent(
-      'INVENTORY_ITEM_CREATED',
-      'INVENTORY_ITEM',
-      inventoryItem.id,
-      { internal_id: inventoryItem.internal_id },
-      { userId: input.userId, correlationId }
-    );
-
-    const acquisitionExpense = await createExpense(
-      {
-        concept: `Compra de ${inventoryItem.internal_id}`,
-        amount: input.acquisition_amount,
-        expenseDate: input.acquisition_date,
-        categoryId: await resolveExpenseCategoryIdByCode('CONTAINER_PURCHASE'),
-        status: 'PAID',
-        paymentDate: input.acquisition_date,
-        paidAmount: input.acquisition_amount,
-        supplierName: input.supplier_name,
-        paymentMethod: input.acquisition_payment_method,
-        reference: input.acquisition_reference,
-        receiptUrl: input.acquisition_receipt_url,
-        sourceType: 'INVENTORY_PURCHASE',
-        correlationId: correlationId,
-        relatedInventoryItemId: inventoryItem.id,
-        links: [{ entityType: 'INVENTORY_ITEM', entityId: inventoryItem.id, linkRole: 'PRIMARY' }],
-      },
-      { userId: input.userId, correlationId }
-    );
-
-    await allocateExpense(
-      acquisitionExpense.id,
-      'INVENTORY_ITEM',
-      inventoryItem.id,
-      input.acquisition_amount,
-      { userId: input.userId, correlationId }
-    );
-
-    let freightExpense: FinanceExpense | null = null;
-    if (input.freight_amount && input.freight_amount > 0) {
-      freightExpense = await createExpense(
-        {
-          concept: `Flete de ${inventoryItem.internal_id}`,
-          amount: input.freight_amount,
-          expenseDate: input.freight_date || input.acquisition_date,
-          categoryId: await resolveExpenseCategoryIdByCode('DIRECT_FREIGHT'),
-          status: 'PAID',
-          paymentDate: input.freight_date || input.acquisition_date,
-          paidAmount: input.freight_amount,
-          supplierName: input.freight_supplier_name || input.supplier_name,
-          paymentMethod: input.freight_payment_method,
-          reference: input.freight_reference,
-          receiptUrl: input.freight_receipt_url,
-          sourceType: 'INVENTORY_PURCHASE',
-          correlationId: correlationId,
-          relatedInventoryItemId: inventoryItem.id,
-          links: [{ entityType: 'INVENTORY_ITEM', entityId: inventoryItem.id, linkRole: 'PRIMARY' }],
-        },
-        { userId: input.userId, correlationId }
-      );
-
-      await allocateExpense(
-        freightExpense.id,
+    try {
+      await createEvent(
+        'INVENTORY_ITEM_CREATED',
         'INVENTORY_ITEM',
         inventoryItem.id,
-        input.freight_amount,
+        { internal_id: inventoryItem.internal_id },
         { userId: input.userId, correlationId }
       );
+      const costs = await registerContainerPurchaseCost({
+        ...input,
+        inventoryItemId: inventoryItem.id,
+        internalId: inventoryItem.internal_id,
+        correlationId,
+      });
+      return { inventoryItem, ...costs };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Error al guardar el costo.';
+      throw new Error(`${inventoryItem.internal_id} ya quedó dado de alta; no repitas el alta. Revisa su costo en la ficha de Inventario. ${reason}`);
     }
-
-    await createEvent(
-      'FIN_CONTAINER_PURCHASE_CREATED',
-      'INVENTORY_ITEM',
-      inventoryItem.id,
-      {
-        acquisition_expense_id: acquisitionExpense.id,
-        freight_expense_id: freightExpense?.id || null,
-      },
-      { userId: input.userId, correlationId }
-    );
-
-    return { inventoryItem, acquisitionExpense, freightExpense };
   };
 
   const registerModificationCost = async (input: ModificationCostInput) => {
@@ -1391,6 +1469,13 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
       item => Number(item.paidAmount ?? item.amount)
     );
 
+    const capturedByCategory = (code: string) => sumAmount(
+      activeExpenses.filter(
+        item => item.sourceType !== 'RECURRING' && item.sourceType !== 'PAYROLL' && item.categoryId === code
+      ),
+      item => Number(item.paidAmount ?? item.amount)
+    );
+
     const totalExpenses = capturedExpensesTotal + pendingRecurring + pendingPayroll;
     const netCashFlow = totalIncome - totalExpenses;
     const closingBalance = Number(period.opening_balance) + netCashFlow;
@@ -1416,6 +1501,9 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
       taxCost,
       extraordinaryCost,
       recordedExpensesTotal: capturedExpensesTotal,
+      containerPurchaseTotal: capturedByCategory(CONTAINER_PURCHASE_CATEGORY),
+      inventoryPurchaseTotal: capturedByCategory(INVENTORY_PURCHASE_CATEGORY),
+      directFreightTotal: capturedByCategory(FREIGHT_CATEGORY),
       recurringExpenseEstimate: pendingRecurring,
       payrollEstimate: pendingPayroll,
       totalExpenses,
@@ -1458,6 +1546,9 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
       const salesIncome = toCents(summary.salesCollected);
       const rentalIncome = toCents(summary.rentalCollected);
       const recordedExpensesTotal = toCents(summary.recordedExpensesTotal);
+      const containerPurchaseTotal = toCents(summary.containerPurchaseTotal);
+      const inventoryPurchaseTotal = toCents(summary.inventoryPurchaseTotal);
+      const directFreightTotal = toCents(summary.directFreightTotal);
       const recurringExpenseEstimate = toCents(summary.recurringExpenseEstimate);
       const payrollEstimate = toCents(summary.payrollEstimate);
       const cents: FinanceAnnualAmounts = {
@@ -1465,6 +1556,11 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
         rentalIncome,
         totalIncome: salesIncome + rentalIncome,
         recordedExpensesTotal,
+        containerPurchaseTotal,
+        inventoryPurchaseTotal,
+        directFreightTotal,
+        otherRecordedExpensesTotal:
+          recordedExpensesTotal - containerPurchaseTotal - inventoryPurchaseTotal - directFreightTotal,
         recurringExpenseEstimate,
         payrollEstimate,
         totalExpenses: recordedExpensesTotal + recurringExpenseEstimate + payrollEstimate,
@@ -1486,6 +1582,10 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
       rentalIncome: cents.rentalIncome / 100,
       totalIncome: cents.totalIncome / 100,
       recordedExpensesTotal: cents.recordedExpensesTotal / 100,
+      containerPurchaseTotal: cents.containerPurchaseTotal / 100,
+      inventoryPurchaseTotal: cents.inventoryPurchaseTotal / 100,
+      directFreightTotal: cents.directFreightTotal / 100,
+      otherRecordedExpensesTotal: cents.otherRecordedExpensesTotal / 100,
       recurringExpenseEstimate: cents.recurringExpenseEstimate / 100,
       payrollEstimate: cents.payrollEstimate / 100,
       totalExpenses: cents.totalExpenses / 100,
@@ -1496,6 +1596,10 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
       rentalIncome: sumCents('rentalIncome'),
       totalIncome: sumCents('totalIncome'),
       recordedExpensesTotal: sumCents('recordedExpensesTotal'),
+      containerPurchaseTotal: sumCents('containerPurchaseTotal'),
+      inventoryPurchaseTotal: sumCents('inventoryPurchaseTotal'),
+      directFreightTotal: sumCents('directFreightTotal'),
+      otherRecordedExpensesTotal: sumCents('otherRecordedExpensesTotal'),
       recurringExpenseEstimate: sumCents('recurringExpenseEstimate'),
       payrollEstimate: sumCents('payrollEstimate'),
       totalExpenses: sumCents('totalExpenses'),
@@ -1614,6 +1718,8 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
     getMonthlyFinancialSummary,
     getAnnualFinancialSummary,
     getInventoryCost,
+    listContainerPurchaseExpenses,
+    registerContainerPurchaseCost,
     closeFinancialMonth,
     listExpenseCategories: () => repository.listExpenseCategories(),
     listExpenses: (filters?: FinanceExpenseFilters) => repository.listExpenses(filters),

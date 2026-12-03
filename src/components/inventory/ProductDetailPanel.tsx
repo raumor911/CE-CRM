@@ -5,6 +5,7 @@ import { Product, ProductType, ProductCondition, ProductLocation, ProductOperati
 import { formatLocalDate, cn } from '../../lib/utils';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
+import { ProductPurchaseSection } from './ProductPurchaseSection';
 
 interface ProductDetailPanelProps {
   product: Product | null;
@@ -433,6 +434,8 @@ export const ProductDetailPanel: React.FC<ProductDetailPanelProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  <ProductPurchaseSection key={product.id} productId={product.id} internalId={product.internal_id} userId={user?.id} />
 
                   {/* Alternativas Comerciales */}
                   <div className="space-y-6">

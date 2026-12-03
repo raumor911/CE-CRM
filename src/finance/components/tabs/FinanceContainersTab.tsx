@@ -208,7 +208,7 @@ export const FinanceContainersTab: React.FC<{
         </div>
       </FinanceCard>
 
-      <SlideOverPanel open={panel?.type === 'purchase'} onClose={() => setPanel(null)} title="Registrar compra de container" subtitle="Alta del activo con compra y flete.">
+      <SlideOverPanel open={panel?.type === 'purchase'} onClose={() => setPanel(null)} title="Registrar compra de container" subtitle="Alta de un activo nuevo. Si ya está en Inventario, registra la compra desde su ficha.">
         <form className="space-y-4" onSubmit={handlePurchase}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Tipo *">

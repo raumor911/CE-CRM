@@ -22,6 +22,11 @@ export const FinanceSummaryTab: React.FC<{
           <FinancialMetricCard label="Egresos" value={formatCurrency(finance.summary.totalExpenses)} />
           <FinancialMetricCard label="Saldo final" value={formatCurrency(finance.summary.closingBalance)} />
         </div>
+        <p className="mt-3 text-sm text-slate-500">
+          Egresos incluye compra de container {formatCurrency(finance.summary.containerPurchaseTotal)}, compra de
+          inventario {formatCurrency(finance.summary.inventoryPurchaseTotal)} y flete directo{' '}
+          {formatCurrency(finance.summary.directFreightTotal)}.
+        </p>
       </FinanceCard>
 
       {/* Ocultado por peticion de MVP temporalmente

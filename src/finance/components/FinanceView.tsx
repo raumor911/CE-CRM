@@ -33,7 +33,7 @@ const tabs: Array<{
   { id: 'expenses', label: 'Egresos', icon: ReceiptText },
   { id: 'recurring', label: 'Recurrentes', icon: RefreshCcw },
   { id: 'payroll', label: 'Nomina', icon: BriefcaseBusiness },
-  // { id: 'containers', label: 'Containers', icon: Factory }, // Ocultado temporalmente para el MVP
+  { id: 'containers', label: 'Contenedores', icon: Factory },
 ];
 
 type FeedbackState = { type: 'success' | 'error'; message: string } | null;
@@ -132,11 +132,9 @@ export const FinanceView: React.FC = () => {
         <FinancePayrollTab finance={finance} periodLabel={periodLabel} onSuccess={setSuccess} />
       ) : null}
 
-      {/* Ocultado temporalmente para el MVP
       {activeTab === 'containers' ? (
         <FinanceContainersTab finance={finance} onSuccess={setSuccess} />
       ) : null}
-      */}
     </div>
   );
 };
