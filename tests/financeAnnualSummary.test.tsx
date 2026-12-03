@@ -207,7 +207,7 @@ test('vista anual: tarjetas, tabla, saldo negativo, trazabilidad y sin cierre de
     .service.getAnnualFinancialSummary(2025);
   const html = render({ summary });
   for (const text of ['Año completo 2025', 'Ingresos acumulados', 'Egresos acumulados', 'Saldo final anual', 'Ventas', 'Rentas',
-    'Egresos registrados', 'Recurrentes estimados', 'Nómina estimada', 'Saldo del mes', 'proyecciones', '-$500', 'text-rose-700']) {
+    'Compra de container', 'Compra de inventario', 'Flete directo', 'Otros egresos registrados', 'Recurrentes estimados', 'Nómina estimada', 'Saldo del mes', 'proyecciones', '-$500', 'text-rose-700']) {
     assert.ok(html.includes(text), text);
   }
   assert.doesNotMatch(html, /Cerrar periodo|Cierre operativo/);

@@ -4,6 +4,10 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Product, ProductType, ProductCondition, ProductLocation, ProductOperationalStatus, Rental, ProductRegistrationData } from '../../types';
 import { useRentals, RentalWithItems } from '../../hooks/useRentals';
 import { cn } from '../../lib/utils';
+import { useAuth } from '../../context/AuthContext';
+import { financeService } from '../../finance/services/financeService';
+import { emptyPurchaseDraft, hasPurchaseData, toPurchaseCost, validatePurchaseDraft } from '../../lib/containerPurchase';
+import { ContainerPurchaseFields } from '../inventory/ContainerPurchaseFields';
 
 interface RentalClientGroup {
   key: string;
@@ -23,6 +27,10 @@ export const ProductRegistrationForm: React.FC<ProductRegistrationFormProps> = (
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const { user } = useAuth();
+  const [purchase, setPurchase] = useState(() => emptyPurchaseDraft(new Date().toLocaleDateString('en-CA')));
+  // El producto ya existe pero su costo falló: se bloquea el reenvío para no duplicar el alta.
+  const [savedWithoutCost, setSavedWithoutCost] = useState(false);
 
   const [formData, setFormData] = useState({
     product_type: '' as ProductType | '',
@@ -105,6 +113,7 @@ export const ProductRegistrationForm: React.FC<ProductRegistrationFormProps> = (
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || success || savedWithoutCost) return;
     setError(null);
 
     // Validations
@@ -130,6 +139,13 @@ export const ProductRegistrationForm: React.FC<ProductRegistrationFormProps> = (
       return;
     }
 
+    const withPurchase = hasPurchaseData(purchase);
+    const purchaseProblem = withPurchase ? validatePurchaseDraft(purchase) : null;
+    if (purchaseProblem) {
+      setError(purchaseProblem);
+      return;
+    }
+
     try {
       setLoading(true);
       const result = await onRegister({
@@ -138,6 +154,18 @@ export const ProductRegistrationForm: React.FC<ProductRegistrationFormProps> = (
         location: formData.location as ProductLocation,
         rental_id: formData.operational_status === 'Rentada' ? selectedRentalId : null
       });
+
+      if (withPurchase) {
+        try {
+          await financeService.registerContainerPurchaseCost({
+            ...toPurchaseCost(purchase), inventoryItemId: result.id, internalId: result.internal_id, userId: user?.id || null,
+          });
+        } catch (costError: any) {
+          setSavedWithoutCost(true);
+          setError(`Producto ${result.internal_id} registrado, pero revisa su costo en la ficha de Inventario; no repitas el alta. ${costError?.message || ''}`);
+          return;
+        }
+      }
 
       const customerName = formData.operational_status === 'Rentada' && selectedClientKey 
         ? clientGroups.find(c => c.key === selectedClientKey)?.customerName 
@@ -493,6 +521,15 @@ export const ProductRegistrationForm: React.FC<ProductRegistrationFormProps> = (
             </div>
           </div>
 
+          {/* Compra */}
+          <div className="space-y-3">
+            <div>
+              <span className="text-[11px] font-black text-slate-500 uppercase tracking-wider">Compra del contenedor (opcional)</span>
+              <p className="text-xs text-slate-500">Se registra como egreso pagado en Finanzas. Sin costo, el alta no genera egreso.</p>
+            </div>
+            <ContainerPurchaseFields value={purchase} onChange={setPurchase} />
+          </div>
+
           {/* Notas */}
           <div className="space-y-1.5">
             <label className="text-[11px] font-black text-slate-500 uppercase tracking-wider">Notas</label>
@@ -517,7 +554,7 @@ export const ProductRegistrationForm: React.FC<ProductRegistrationFormProps> = (
           </button>
           <button
             onClick={handleSubmit}
-            disabled={loading || !!success}
+            disabled={loading || !!success || savedWithoutCost}
             className={cn(
               "px-8 py-2.5 bg-indigo-600 text-white text-sm font-black uppercase tracking-wider rounded-xl shadow-lg shadow-indigo-600/20 transition-all flex items-center gap-2",
               (loading || !!success) ? "opacity-50 cursor-not-allowed" : "hover:bg-indigo-700 active:scale-95"

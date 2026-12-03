@@ -331,6 +331,10 @@ export interface FinanceMonthlySummary {
   taxCost: number;
   extraordinaryCost: number;
   recordedExpensesTotal: number;
+  /** Partes de recordedExpensesTotal por categoría de egreso. */
+  containerPurchaseTotal: number;
+  inventoryPurchaseTotal: number;
+  directFreightTotal: number;
   recurringExpenseEstimate: number;
   payrollEstimate: number;
   totalExpenses: number;
@@ -346,6 +350,10 @@ export interface FinanceAnnualAmounts {
   rentalIncome: number;
   totalIncome: number;
   recordedExpensesTotal: number;
+  containerPurchaseTotal: number;
+  inventoryPurchaseTotal: number;
+  directFreightTotal: number;
+  otherRecordedExpensesTotal: number;
   recurringExpenseEstimate: number;
   payrollEstimate: number;
   totalExpenses: number;
