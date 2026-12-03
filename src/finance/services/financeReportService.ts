@@ -1,3 +1,4 @@
+import { businessDate } from '../../lib/businessTime';
 import {
   CONTAINER_PURCHASE_CATEGORY, FinanceMonthData, financeService, FinanceService, FREIGHT_CATEGORY,
   INVENTORY_PURCHASE_CATEGORY, isProjectedPayroll, isProjectedRecurring, isRecordedExpense, recordedExpenseAmount,
@@ -89,13 +90,6 @@ const estimatedRow = (
   grossCents: number
 ): FinanceReportAmount => ({ ...row, ...splitGrossCents(grossCents), vatBasis: 'ESTIMATED_GROSS_16' });
 
-const storedSplit = (cost: number | null, vat: number | null, totalCents: number): FinanceReportTotals | null => {
-  if (cost === null || vat === null) return null;
-  const costCents = toReportCents(cost);
-  const vatCents = toReportCents(vat);
-  return costCents + vatCents === totalCents ? { costCents, vatCents, totalCents } : null;
-};
-
 type Names = { partyNames: boolean };
 
 const salesRows = (items: FinanceCollectedIncomeItem[], { partyNames }: Names) =>
@@ -106,7 +100,7 @@ const salesRows = (items: FinanceCollectedIncomeItem[], { partyNames }: Names) =
         sourceType: 'SALE',
         label: `Venta ${index + 1}`,
         party: partyNames ? item.label : null,
-        date: item.collected_at?.slice(0, 10) || null,
+        date: item.collected_at ? businessDate(item.collected_at) : null,
         status: 'Pago confirmado',
         origin: item.notes || null,
       },
@@ -114,64 +108,24 @@ const salesRows = (items: FinanceCollectedIncomeItem[], { partyNames }: Names) =
     )
   );
 
-const rentalRows = (items: FinanceCollectedIncomeItem[], { partyNames }: Names, notes: string[]) =>
-  items.flatMap((item, index): FinanceReportAmount[] => {
-    const totalCents = toReportCents(item.amount);
-    const name = `Renta ${index + 1}`;
-    const base = {
-      sourceType: 'RENTAL' as const,
-      party: partyNames ? item.label : null,
-      date: item.payment_due_date?.slice(0, 10) || item.collected_at?.slice(0, 10) || null,
-      status: item.concept === 'FIRST_PAYMENT'
-        ? 'Primer pago de renta'
-        : item.payment_status === 'confirmed'
-        ? 'Pago confirmado'
-        : item.payment_status === 'pending_confirmation'
-          ? 'Pendiente de confirmación'
-          : 'Activa en el periodo',
-      origin: item.concept === 'FIRST_PAYMENT'
-        ? 'Primer pago de renta'
-        : item.payment_period ? 'Seguimiento de pagos' : 'Valor mensual de renta',
-    };
-    const fiscal = item.fiscal;
-    const lines = fiscal?.lines || [];
-    const lineTotals = lines.map(line => (line.total === null ? null : toReportCents(line.total)));
-    const linesMatch = lines.length > 0 && lineTotals.every(value => value !== null) &&
-      lineTotals.reduce<number>((sum, value) => sum + (value as number), 0) === totalCents;
-
-    if (linesMatch) {
-      const splits = lines.map((line, i) => {
-        if (line.subtotal === null) return null;
-        const total = lineTotals[i] as number;
-        // La base guarda el precio unitario; se admite también la base ya multiplicada si es la que cuadra.
-        return storedSplit(line.subtotal * Number(line.quantity || 1), line.tax, total) ||
-          storedSplit(line.subtotal, line.tax, total);
-      });
-      if (splits.every(Boolean)) {
-        return lines.map((line, i) => ({
-          ...base,
-          ...(splits[i] as FinanceReportTotals),
-          sourceId: `${item.source_id}:${line.id}`,
-          label: `${name} · ${line.description}`,
-          vatBasis: 'EXACT_FROM_SOURCE' as const,
-        }));
-      }
-    }
-
-    // Una sola línea con el total padre: nunca se suman padre e hijos.
-    const parent = fiscal && (lines.length === 0 || linesMatch)
-      ? storedSplit(fiscal.subtotal, fiscal.tax, totalCents)
-      : null;
-    if (parent) {
-      return [{ ...base, ...parent, sourceId: item.source_id, label: name, vatBasis: 'EXACT_FROM_SOURCE' }];
-    }
-    notes.push(
-      lines.length > 0 && !linesMatch
-        ? `${name}: los renglones no suman el total mensual; se usa el total de la renta con IVA estimado.`
-        : `${name}: sin base e IVA guardados que cuadren con el total; IVA estimado.`
-    );
-    return [estimatedRow({ ...base, sourceId: item.source_id, label: name }, totalCents)];
-  });
+// Sin un desglose guardado junto con cada pago, base e IVA de rentas son estimados a partir del bruto.
+const rentalRows = (items: FinanceCollectedIncomeItem[], { partyNames }: Names) =>
+  items.map((item, index) =>
+    estimatedRow(
+      {
+        sourceId: item.source_id,
+        sourceType: 'RENTAL',
+        label: `Renta ${index + 1}`,
+        party: partyNames ? item.label : null,
+        date: item.collected_at ? businessDate(item.collected_at) : null,
+        status: 'Pago confirmado',
+        origin: item.concept === 'INITIAL_PAYMENT'
+          ? `Anticipo/pago inicial de renta · ref ${item.source_id.replace('initial:', '').slice(0, 8)}`
+          : `Seguimiento de pagos${item.payment_period ? ` · periodo ${item.payment_period.slice(0, 7)}` : ''} · ref ${item.source_id.slice(0, 8)}`,
+      },
+      toReportCents(item.amount)
+    )
+  );
 
 const matchesCategory = (expense: FinanceExpense, category: FinanceReportExpenseCategory) => {
   const specific: Record<string, FinanceReportExpenseCategory> = {
@@ -306,11 +260,10 @@ export const buildReportDataset = (
   }
   const category = reportType === 'RECORDED_EXPENSES' ? request.expenseCategory || 'ALL' : 'ALL';
   const include = { ...request.include };
-  const rentalNotes: string[] = [];
 
   const builders: Record<FinanceReportSectionKey, () => FinanceReportSection> = {
     SALES: () => buildSection('SALES', salesRows(data.salesIncome.items, include), tableRow.salesIncome, 'Ventas'),
-    RENTALS: () => buildSection('RENTALS', rentalRows(data.rentalIncome.items, include, rentalNotes), tableRow.rentalIncome, 'Rentas'),
+    RENTALS: () => buildSection('RENTALS', rentalRows(data.rentalIncome.items, include), tableRow.rentalIncome, 'Rentas'),
     RECORDED_EXPENSES: () => buildSection(
       'RECORDED_EXPENSES',
       expenseRows(data.expenses, category, include),
@@ -351,12 +304,7 @@ export const buildReportDataset = (
   if (sections.some(section => section.key === 'RECURRING' || section.key === 'PAYROLL')) notes.push(PROJECTION_NOTE);
   if (include.traceabilityNotes) {
     if (income.some(section => section.key === 'SALES')) notes.push(...data.salesIncome.dataGapNotes);
-    if (income.some(section => section.key === 'RENTALS')) {
-      notes.push(...data.rentalIncome.dataGapNotes, ...rentalNotes);
-      if (rows.some(row => row.vatBasis === 'EXACT_FROM_SOURCE' && Math.abs(row.vatCents - splitGrossCents(row.totalCents).vatCents) > 1)) {
-        notes.push('Hay rentas cuyo IVA guardado no equivale a 16%; se respeta el importe de la fuente.');
-      }
-    }
+    if (income.some(section => section.key === 'RENTALS')) notes.push(...data.rentalIncome.dataGapNotes);
   }
 
   const scope = category === 'ALL' ? REPORT_TYPE_LABELS[reportType] : `Egresos registrados · ${EXPENSE_CATEGORY_LABELS[category]}`;

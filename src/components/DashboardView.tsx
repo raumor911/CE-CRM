@@ -7,7 +7,8 @@ import {
 } from 'lucide-react';
 import { Lead } from '../types';
 import { cn, formatCurrency } from '../lib/utils';
-import { countsInMonthlyValue, rentalDisplayStatus } from '../lib/rentalStatus';
+import { activePortfolio } from '../lib/rentalSchedule';
+import { businessDate } from '../lib/businessTime';
 import { useRentals } from '../hooks/useRentals';
 import { useClosedSales } from '../hooks/useClosedSales';
 import { motion, AnimatePresence } from 'motion/react';
@@ -419,17 +420,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ leads }) => {
     return Math.round((total / briefingLeads.length) * 100);
   }, [activeLeads]);
 
-  // 🏢 VALOR MENSUAL RENTAS
-  const activeRentalsValue = useMemo(() => {
-    let totalVAT = 0;
-    rentals.forEach(rental => {
-      if (countsInMonthlyValue(rental)) {
-        const rentalTotal = rental.monthly_amount_total || rental.items?.reduce((sum, item) => sum + (Number(item.monthly_total) || 0), 0) || 0;
-        totalVAT += Number(rentalTotal);
-      }
-    });
-    return totalVAT;
-  }, [rentals]);
+  // 🏢 CARTERA ACTIVA MENSUAL (contratado, no cobrado)
+  const portfolio = useMemo(() => activePortfolio(rentals, businessDate(new Date())), [rentals]);
 
   const stats = [
     { 
@@ -475,9 +467,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ leads }) => {
       bg: 'bg-indigo-50' 
     },
     { 
-      label: 'Valor Mensual Rentas', 
-      value: formatCurrency(activeRentalsValue), 
-      sub: `${rentals.filter(r => rentalDisplayStatus(r) === 'active').length} activas · ${rentals.filter(r => countsInMonthlyValue(r)).length} en el valor`,
+      label: 'Cartera activa mensual',
+      value: formatCurrency(portfolio.amount),
+      sub: `${portfolio.count} contratos activos · ${portfolio.pendingDecision.count} con vencimiento pasado`,
       icon: Building2, 
       color: 'text-cyan-600', 
       bg: 'bg-cyan-50' 

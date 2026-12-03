@@ -18,9 +18,10 @@ export const summarizeRentalPayments = (payments: readonly RentalPaymentSummaryI
 
   payments.forEach(payment => {
     const amount = Number(payment.expected_amount ?? 0);
-    expected += amount;
     if (payment.status === 'confirmed') confirmed += amount;
-    if (payment.status === 'pending_confirmation') pending += amount;
+    else if (payment.status === 'pending_confirmation') pending += amount;
+    else return; // Los cancelados no se esperan.
+    expected += amount;
   });
 
   return {

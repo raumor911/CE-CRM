@@ -1,4 +1,4 @@
-import { differenceInDays, isSameMonth, startOfDay } from 'date-fns';
+import { differenceInDays, startOfDay } from 'date-fns';
 import type { Rental } from '../types';
 import { parseLocalDate } from './utils';
 
@@ -27,20 +27,4 @@ export const rentalGroupStatusLabel = (
 ): string => {
   const statuses = new Set(rentals.map(rental => rentalDisplayStatus(rental, today)));
   return statuses.size === 1 ? GROUP_LABELS[[...statuses][0]] : 'Mixto';
-};
-
-/**
- * Rentas que suman al "Valor Mensual Rentas" del Dashboard: las vigentes que no vencen en el mes
- * en curso. Las que inician este mes suman siempre, para no perder su primer ingreso.
- */
-export const countsInMonthlyValue = (
-  rental: Pick<Rental, 'status' | 'start_date' | 'contractual_end_date'>,
-  today: Date = new Date(),
-): boolean => {
-  if (rental.status !== 'active') return false;
-  const startDate = parseLocalDate(rental.start_date);
-  if (startDate && isSameMonth(startDate, today)) return true;
-  if (rentalDisplayStatus(rental, today) !== 'active') return false;
-  const endDate = rental.contractual_end_date ? parseLocalDate(rental.contractual_end_date) : null;
-  return !endDate || !isSameMonth(endDate, today);
 };

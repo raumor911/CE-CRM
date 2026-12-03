@@ -1,8 +1,8 @@
 import { useState, useCallback, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
-import { RentalPayment, RentalActivity, Rental } from '../types';
+import { RentalPayment, RentalActivity } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { format, startOfMonth, isAfter } from 'date-fns';
+import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { useCurrentBillingPeriod } from './useCurrentBillingPeriod';
 
@@ -13,19 +13,6 @@ const parseLocalDate = (dateStr: string) => {
   return new Date(year, month - 1, day);
 };
 
-const calculateDueDate = (startDateStr: string, targetMonthDate: Date) => {
-  const startDate = parseLocalDate(startDateStr);
-  const startDay = startDate.getDate();
-  
-  // Get days in target month
-  const targetYear = targetMonthDate.getFullYear();
-  const targetMonth = targetMonthDate.getMonth();
-  const daysInTargetMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
-  
-  const dueDay = Math.min(startDay, daysInTargetMonth);
-  return format(new Date(targetYear, targetMonth, dueDay), 'yyyy-MM-dd');
-};
-
 export const useRentalPayments = () => {
   const { user } = useAuth();
   const [payments, setPayments] = useState<RentalPayment[]>([]);
@@ -34,70 +21,24 @@ export const useRentalPayments = () => {
   
   const { currentPeriod, hasPeriodChanged, acknowledgePeriodChange } = useCurrentBillingPeriod();
 
-  const ensureCurrentMonthPayments = useCallback(async (period: string, activeRentals: Rental[]) => {
-    if (!activeRentals.length) return;
-    
+  /**
+   * Sincroniza en el servidor el periodo actual (crea faltantes y actualiza solo pendientes) y recarga.
+   * Recarga siempre, aunque no haya rentas activas o la sincronización falle.
+   */
+  const ensureCurrentMonthPayments = useCallback(async (period: string) => {
     setLoading(true);
     setError(null);
+    let syncError: string | null = null;
     try {
-      const currentPeriodDate = parseLocalDate(period);
-      const paymentsToUpsert: any[] = [];
-
-      activeRentals.forEach(rental => {
-        const startDate = parseLocalDate(rental.start_date);
-        let expectedAmount = rental.monthly_amount_total;
-        
-        // Solo generamos el pago para el mes actual
-        let targetMonthDate = currentPeriodDate;
-        
-        // Si la renta comenzó en el mes actual o en el futuro, no generamos cobro este mes (el primer mes está cubierto)
-        if (startDate >= currentPeriodDate) {
-          return;
-        }
-
-        const periodStr = period;
-        const dueDateStr = calculateDueDate(rental.start_date, targetMonthDate);
-
-        // No deben generarse pagos posteriores a contractual_end_date
-        if (rental.contractual_end_date) {
-          const endDate = parseLocalDate(rental.contractual_end_date);
-          const dueDate = parseLocalDate(dueDateStr);
-          if (endDate && dueDate && isAfter(dueDate, endDate)) {
-            return;
-          }
-        }
-        
-        paymentsToUpsert.push({
-          rental_id: rental.id,
-          payment_period: periodStr,
-          payment_due_date: dueDateStr,
-          expected_amount: expectedAmount,
-          created_by: user?.id,
-          status: 'pending_confirmation'
-        });
-      });
-
-      if (paymentsToUpsert.length > 0) {
-        const { error: upsertError } = await supabase
-          .from('rental_payments')
-          .upsert(paymentsToUpsert, { 
-            onConflict: 'rental_id, payment_period',
-            ignoreDuplicates: true 
-          });
-
-        if (upsertError) throw upsertError;
-      }
-
-      // Instead of relying on a parameterless fetch, we should explicitly fetch for the period
-      await getCurrentMonthPayments(period);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setError(msg);
-      console.error('Error in ensureCurrentMonthPayments:', err);
-    } finally {
-      setLoading(false);
+      const { error: rpcError } = await supabase.rpc('sync_current_rental_payments', { p_rental_id: null });
+      if (rpcError) throw rpcError;
+    } catch (err: any) {
+      syncError = `No fue posible sincronizar los pagos del mes: ${err?.message || String(err)}`;
+      console.error('Error syncing rental payments:', err);
     }
-  }, [user]);
+    await getCurrentMonthPayments(period);
+    if (syncError) setError(syncError);
+  }, []);
 
   const getCurrentMonthPayments = useCallback(async (period: string) => {
     setLoading(true);
@@ -123,16 +64,18 @@ export const useRentalPayments = () => {
   }, []);
 
   const confirmMonthlyPayment = async (
-    paymentId: string, 
-    rentalId: string, 
+    paymentId: string,
+    rentalId: string,
     expectedAmount: number,
-    optionalReceiptUrl: string = '', 
+    optionalReceiptUrl: string = '',
     optionalNotes: string = ''
   ) => {
     setLoading(true);
     setError(null);
     try {
-      const periodLabel = format(startOfMonth(new Date()), 'MMMM \'de\' yyyy', { locale: es });
+      // Antes de confirmar, el pendiente debe reflejar el contrato vigente.
+      const { error: syncError } = await supabase.rpc('sync_current_rental_payments', { p_rental_id: rentalId });
+      if (syncError) throw syncError;
 
       const { error: rpcError } = await supabase.rpc('confirm_rental_payment', {
         p_payment_id: paymentId,
@@ -141,27 +84,18 @@ export const useRentalPayments = () => {
         p_receipt_url: optionalReceiptUrl || null,
         p_notes: optionalNotes || null,
         p_user_id: user?.id,
-        p_period_label: periodLabel,
+        p_period_label: format(parseLocalDate(currentPeriod), 'MMMM \'de\' yyyy', { locale: es }),
         p_payment_period: currentPeriod
       });
-
       if (rpcError) throw rpcError;
 
-      const now = new Date().toISOString();
-      setPayments(prev => prev.map(p => 
-        p.id === paymentId 
-          ? { ...p, status: 'confirmed', confirmed_at: now, receipt_url: optionalReceiptUrl || null, notes: optionalNotes || null, updated_at: now }
-          : p
-      ));
-
-      // Hacemos refetch de respaldo
       await getCurrentMonthPayments(currentPeriod);
-
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
+    } catch (err: any) {
+      const msg = err?.message || String(err);
+      await getCurrentMonthPayments(currentPeriod);
       setError(msg);
       console.error('Error confirming payment:', err);
-      throw err;
+      throw new Error(msg);
     } finally {
       setLoading(false);
     }
