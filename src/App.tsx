@@ -46,7 +46,7 @@ interface PendingClose {
 
 export default function App() {
   const { user, loading: authLoading, signOut, isPasswordRecovery, session, clearPasswordRecovery } = useAuth();
-  const { leads, loading, createLead: supabaseCreateLead, updateLead: supabaseUpdateLead, closeLeadWithInventory } = useSupabaseLeads();
+  const { leads, loading, createLead: supabaseCreateLead, updateLead: supabaseUpdateLead, refreshLead, closeLeadWithInventory } = useSupabaseLeads();
   const [pendingClose, setPendingClose] = useState<PendingClose | null>(null);
   const commercialLeads = useMemo(() => getCommercialLeads(leads), [leads]);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -372,6 +372,7 @@ export default function App() {
             lead={selectedLead}
             onClose={() => setSelectedLeadId(null)}
             onUpdate={handleUpdateLead}
+            onLeadBudgetStale={refreshLead}
             onRegularize={async () => (await requestClose(selectedLead, 'regularize', {})) !== null}
           />
         )}

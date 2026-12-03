@@ -69,6 +69,13 @@ export function useSupabaseLeads() {
     });
   };
 
+  /** Relee un solo lead. Respaldo de la suscripción en tiempo real; no escribe nada. */
+  const refreshLead = async (id: string) => {
+    const { data, error } = await supabase.from('leads').select('*').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (data) applyLead(data as Lead);
+  };
+
   /** Cierre de venta o renta: etapa, timeline, inventario y renta en una sola transacción del servidor. */
   const closeLeadWithInventory = async (request: CloseLeadRequest): Promise<CloseLeadResult> => {
     const { data, error } = await supabase.rpc('close_lead_with_inventory', request);
@@ -166,5 +173,5 @@ export function useSupabaseLeads() {
     };
   }, [fetchLeads, user]);
 
-  return { leads, loading, error, fetchLeads, createLead, updateLead, closeLeadWithInventory, fetchArchivedLeads };
+  return { leads, loading, error, fetchLeads, createLead, updateLead, refreshLead, closeLeadWithInventory, fetchArchivedLeads };
 }

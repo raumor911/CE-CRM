@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { formatMoney } from '../lib/quoteMath';
 import { QuotesRepoProvider } from '../context/QuotesRepoContext';
 import { createMemoryQuotesRepo } from '../lib/quotesRepoMemory';
 import { QuotesPanel } from '../components/quotes/QuotesPanel';
@@ -18,6 +19,8 @@ const LEADS: Record<string, Lead> = {
  */
 export const QuotesPreview: React.FC = () => {
   const repo = useMemo(() => createMemoryQuotesRepo(), []);
+  const [budgets, setBudgets] = useState<Record<string, number>>({});
+  const syncBudget = (leadId: string) => setBudgets(prev => ({ ...prev, [leadId]: repo.getLeadBudget(leadId) }));
   const [tab, setTab] = useState<'sale' | 'rental' | 'settings'>('sale');
   const tabs = [['sale', 'Lead de venta'], ['rental', 'Lead de renta'], ['settings', 'Ajustes']] as const;
   return (
@@ -36,8 +39,11 @@ export const QuotesPreview: React.FC = () => {
           {tab === 'settings' ? <SettingsView /> : (
             <div className="bg-white rounded-3xl border border-slate-200 p-6">
               <h1 className="text-lg font-black text-zinc-900">{LEADS[tab].project_name}</h1>
-              <p className="text-xs text-zinc-500 mb-5">{LEADS[tab].lead_name} · {LEADS[tab].category}</p>
-              <QuotesPanel key={tab} lead={LEADS[tab]} />
+              <p className="text-xs text-zinc-500">{LEADS[tab].lead_name} · {LEADS[tab].category}</p>
+              <p className="text-xs font-bold text-zinc-700 mb-5">
+                Presupuesto del lead (MXN): {budgets[LEADS[tab].id] ? formatMoney(budgets[LEADS[tab].id]) : 'Sin definir'}
+              </p>
+              <QuotesPanel key={tab} lead={{ ...LEADS[tab], budget: budgets[LEADS[tab].id] ?? 0 }} onLeadBudgetStale={syncBudget} />
             </div>
           )}
         </main>

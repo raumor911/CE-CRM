@@ -165,7 +165,8 @@ test('edición: conserva folio, recalcula totales y sube la revisión', async ()
   assert.equal(created.revision, 1);
   assert.equal(created.total, 116);
 
-  const sent = await repo.transitionQuote(created.id, created.updated_at, 'sent');
+  await repo.transitionQuote(created.id, created.updated_at, 'sent');
+  const [sent] = await repo.listQuotesByLead('lead-1');
   await new Promise(r => setTimeout(r, 5));
   const fixed = await repo.updateQuote(sent.id, sent.updated_at, { ...input(2, 100), customer_name: 'Sergio Pérez' });
   assert.equal(fixed.folio, created.folio);
@@ -182,7 +183,8 @@ test('edición: conserva folio, recalcula totales y sube la revisión', async ()
   await assert.rejects(repo.updateQuote(fixed.id, fixed.updated_at, { ...input(1, 100), quote_type: 'rental' }), /tipo/);
   // Una vez aceptada, queda congelada.
   await new Promise(r => setTimeout(r, 5));
-  const accepted = await repo.transitionQuote(fixed.id, fixed.updated_at, 'accepted');
+  await repo.transitionQuote(fixed.id, fixed.updated_at, 'accepted');
+  const [accepted] = await repo.listQuotesByLead('lead-1');
   await assert.rejects(repo.updateQuote(accepted.id, accepted.updated_at, input(1, 100)), /ya no se puede editar/);
 });
 

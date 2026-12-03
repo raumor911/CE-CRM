@@ -33,6 +33,21 @@ Genera cotizaciones en PDF desde un lead del pipeline, las guarda en la base de 
 
 **Histórico.** En Ajustes → Precios y cotizaciones → Folios, debajo de las series, está el histórico de todas las cotizaciones (venta y renta, de cualquier lead): folio, cliente, productos, destino y fecha de generación, con búsqueda (sin acentos) y filtros por tipo y estado. Cada fila abre su PDF. Muestra las 500 más recientes. No requiere migración adicional.
 
+## Presupuesto del lead al marcar enviada
+- Al pasar de **borrador a enviada**, si el lead no tiene presupuesto (vacío, $0 o negativo) y el total guardado de la cotización es mayor a $0, ese total se copia a `leads.budget` (MXN).
+- Venta: `total`. Renta: `total_with_deposit` (incluye el depósito reembolsable, porque es el gran total que ve el cliente); si no existe, `total`.
+- Un presupuesto positivo nunca se sobrescribe. No cambia etapa, pagos, inventario, rentas ni importes de la cotización. No hay carga retroactiva.
+- La cotización y el presupuesto se guardan en una sola transacción (`transition_quote_with_budget`). `transition_quote` se conserva y delega en ella, así que las versiones anteriores de la app también capturan.
+- El estado de una cotización ya no se puede cambiar con un `UPDATE` directo (tampoco desde el editor SQL): solo mediante esas funciones.
+- La nota en el expediente del lead es "al mejor esfuerzo".
+
+**Activación (no se aplica sola):** probar en una base de pruebas; ejecutar `supabase/migrations/20261202020000_capture_missing_lead_budget_on_quote_sent.sql` y **después** publicar la app (sin la migración, la app nueva no puede cambiar estados de cotización). La migración aborta sin cambios si `leads.budget` no es numérico con decimales o si `authenticated` no puede leerlo y actualizarlo; las políticas RLS no se modifican.
+**Reversión:** publicar la versión anterior de la app y ejecutar `supabase/rollbacks/20261202020000_drop_capture_missing_lead_budget_on_quote_sent.sql`. Los presupuestos capturados y las actividades se conservan.
+
+## Pruebas
+- `npm test`: unidad y vista previa.
+- `npm run test:db`: SQL en un PostgreSQL desechable con datos sintéticos. Antes: `npm install --no-save embedded-postgres pg` (o `PG_DEPS_DIR=/ruta/donde/estén`).
+
 ## Vista previa sin base de datos
 `npm run dev` y abrir `http://localhost:3000/?preview=quotes`. Usa datos sintéticos en memoria, no pide login y no toca Supabase. Solo existe en desarrollo (no se incluye en el build de producción).
 

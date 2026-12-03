@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { AlertCircle, Copy, Eye, FileText, Loader2, Pencil, Plus } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Copy, Eye, FileText, Loader2, Pencil, Plus } from 'lucide-react';
 import type { Lead, Quote, QuoteStatus } from '../../types';
 import { QUOTE_TYPE_LABEL } from '../../config/quoteDefaults';
 import { useLeadQuotes } from '../../hooks/useLeadQuotes';
 import { useQuotePricing } from '../../hooks/useQuotePricing';
+import { budgetNotice, type BudgetNotice } from '../../lib/quoteBudget';
 import { STATUS_LABEL, canEdit, formatIsoDate, formatMoney, isQuoteExpired, nextStatuses } from '../../lib/quoteMath';
 import { cn } from '../../lib/utils';
 import { QuoteBuilderModal } from './QuoteBuilderModal';
@@ -26,21 +27,40 @@ const CONFIRM: Partial<Record<QuoteStatus, string>> = {
   cancelled: '¿Cancelar esta cotización? Esta acción no se puede deshacer.',
 };
 
-export const QuotesPanel: React.FC<{ lead: Lead }> = ({ lead }) => {
+const NOTICE_STYLE: Record<BudgetNotice['tone'], string> = {
+  success: 'bg-emerald-50 border-emerald-200 text-emerald-800',
+  info: 'bg-sky-50 border-sky-200 text-sky-800',
+  warning: 'bg-amber-50 border-amber-200 text-amber-800',
+};
+
+interface QuotesPanelProps {
+  lead: Lead;
+  /** Vuelve a leer el lead cuando su presupuesto en pantalla quedó atrás (respaldo del tiempo real). No escribe. */
+  onLeadBudgetStale?: (leadId: string) => unknown;
+}
+
+export const QuotesPanel: React.FC<QuotesPanelProps> = ({ lead, onLeadBudgetStale }) => {
   const { quotes, loading, error, createQuote, updateQuote, transition } = useLeadQuotes(lead.id);
   const pricing = useQuotePricing();
   const [builder, setBuilder] = useState<{ duplicateOf: Quote | null; editing: Quote | null } | null>(null);
   const [preview, setPreview] = useState<Quote | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<BudgetNotice | null>(null);
 
   const change = async (quote: Quote, to: QuoteStatus) => {
     const msg = CONFIRM[to];
     if (msg && !window.confirm(msg)) return;
     setBusyId(quote.id);
     setActionError(null);
+    setNotice(null);
     try {
-      await transition(quote, to);
+      const { budget_capture } = await transition(quote, to);
+      setNotice(budgetNotice(budget_capture));
+      if (budget_capture.budget !== null && Number(budget_capture.budget) !== Number(lead.budget ?? 0)) {
+        // Si esta relectura falla, el cambio ya quedó guardado y no se muestra como error.
+        void Promise.resolve(onLeadBudgetStale?.(lead.id)).catch(() => console.warn('No se pudo releer el lead.'));
+      }
     } catch (e: any) {
       setActionError(e?.message ?? 'No se pudo actualizar la cotización.');
     } finally {
@@ -71,6 +91,13 @@ export const QuotesPanel: React.FC<{ lead: Lead }> = ({ lead }) => {
               <p className="text-rose-600/80">Si es la primera vez, falta aplicar la migración de cotizaciones en Supabase (ver docs/cotizaciones.md).</p>
             )}
           </div>
+        </div>
+      )}
+
+      {notice && (
+        <div role="status" className={cn('border rounded-xl p-3 flex items-start gap-3', NOTICE_STYLE[notice.tone])}>
+          {notice.tone === 'warning' ? <AlertCircle className="shrink-0 mt-0.5" size={16} /> : <CheckCircle2 className="shrink-0 mt-0.5" size={16} />}
+          <p className="text-xs font-medium">{notice.text}</p>
         </div>
       )}
 

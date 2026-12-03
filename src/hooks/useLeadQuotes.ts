@@ -26,6 +26,6 @@ export function useLeadQuotes(leadId: string) {
     quotes, loading, error, reload,
     createQuote: async (input: CreateQuoteInput) => { const q = await repo.createQuote(input); await reload(); return q; },
     updateQuote: async (quote: Quote, input: CreateQuoteInput) => { const q = await repo.updateQuote(quote.id, quote.updated_at, input); await reload(); return q; },
-    transition: async (quote: Quote, to: QuoteStatus) => { const q = await repo.transitionQuote(quote.id, quote.updated_at, to); await reload(); return q; },
+    transition: async (quote: Quote, to: QuoteStatus) => { const result = await repo.transitionQuote(quote.id, quote.updated_at, to); await reload(); return result; },
   };
 }
