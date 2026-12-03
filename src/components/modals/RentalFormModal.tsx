@@ -116,7 +116,7 @@ export const RentalFormModal: React.FC<RentalFormModalProps> = ({ isOpen, onClos
   };
 
   const removeItem = (index: number) => {
-    if (items.length > 1) {
+    if (items.length > 1 && !items[index]?.inventory_link) {
       setItems(items.filter((_, i) => i !== index));
     }
   };
@@ -411,13 +411,19 @@ export const RentalFormModal: React.FC<RentalFormModalProps> = ({ isOpen, onClos
                     Los pagos mensuales ya generados conservan sus importes. Si cambias una tarifa,
                     revisa por separado los cobros pendientes. El nuevo importe se usará para
                     los periodos que se generen después. Esta edición no libera ni reasigna
-                    los contenedores físicos del módulo Stock.
+                    los contenedores físicos del módulo Stock. En un equipo ligado a Inventario
+                    solo se editan importes.
                   </p>
                 )}
 
                 <div className="space-y-3">
                   {items.map((item, index) => (
                     <div key={index} className="p-4 rounded-xl border border-zinc-200 bg-zinc-50/50 space-y-4">
+                      {item.inventory_link && (
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">
+                          Inventario: {item.inventory_link.internal_id}
+                        </p>
+                      )}
                       <div className="flex gap-4 items-start">
                         <div className="flex-1 space-y-2">
                           <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
@@ -427,7 +433,8 @@ export const RentalFormModal: React.FC<RentalFormModalProps> = ({ isOpen, onClos
                             required
                             type="text"
                             placeholder="Ej: Contenedor 20ft Oficina"
-                            className="w-full px-3 py-2 text-base rounded-lg border border-zinc-200 bg-white text-zinc-900 focus:ring-2 focus:ring-indigo-500 outline-none"
+                            className="w-full px-3 py-2 text-base rounded-lg border border-zinc-200 bg-white text-zinc-900 focus:ring-2 focus:ring-indigo-500 outline-none disabled:bg-zinc-100 disabled:text-zinc-500"
+                            disabled={!!item.inventory_link}
                             value={item.equipment_description}
                             onChange={e => handleItemChange(index, 'equipment_description', e.target.value)}
                           />
@@ -440,7 +447,8 @@ export const RentalFormModal: React.FC<RentalFormModalProps> = ({ isOpen, onClos
                             required
                             type="number"
                             min="1"
-                            className="w-full px-3 py-2 text-base rounded-lg border border-zinc-200 bg-white text-zinc-900 focus:ring-2 focus:ring-indigo-500 outline-none"
+                            className="w-full px-3 py-2 text-base rounded-lg border border-zinc-200 bg-white text-zinc-900 focus:ring-2 focus:ring-indigo-500 outline-none disabled:bg-zinc-100 disabled:text-zinc-500"
+                            disabled={!!item.inventory_link}
                             value={item.quantity}
                             onChange={e => handleItemChange(index, 'quantity', Number(e.target.value))}
                           />
@@ -464,8 +472,9 @@ export const RentalFormModal: React.FC<RentalFormModalProps> = ({ isOpen, onClos
                         <button
                           type="button"
                           onClick={() => removeItem(index)}
-                          className="mt-7 p-2 text-zinc-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors"
-                          disabled={items.length === 1}
+                          className="mt-7 p-2 text-zinc-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-30"
+                          disabled={items.length === 1 || !!item.inventory_link}
+                          title={item.inventory_link ? 'Ligado a Inventario: no se puede quitar' : undefined}
                         >
                           <Trash2 size={16} />
                         </button>

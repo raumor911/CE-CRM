@@ -3,6 +3,7 @@ import { useRentals, RentalWithItems } from '../hooks/useRentals';
 import { useRentalPayments } from '../hooks/useRentalPayments';
 import { RentalActivity, RentalItem, RentalPayment } from '../types';
 import { RentalFormModal } from './modals/RentalFormModal';
+import { AddInventoryContainerModal } from './modals/AddInventoryContainerModal';
 import type { ExistingRentalCustomer } from '../types';
 import { buildExistingCustomers } from '../utils/customerIdentity';
 import { ContainerIcon } from './icons/BrandIcons';
@@ -36,7 +37,8 @@ import {
   Link as LinkIcon,
   ChevronDown,
   ChevronRight,
-  CornerDownRight
+  CornerDownRight,
+  Lock
 } from 'lucide-react';
 import { cn, formatCurrency, buildWhatsAppUrl, formatLocalDate, formatDateTime, formatShortDate, parseLocalDate } from '../lib/utils';
 import {
@@ -79,7 +81,9 @@ export const RentalsView: React.FC = () => {
     updateRentalContractWithItems,
     addRentalItem,
     updateRentalItem,
-    removeRentalItem
+    removeRentalItem,
+    addInventoryContainer,
+    inventoryLinksReady
   } = useRentals();
   const [selectedRentalId, setSelectedRentalId] = useState<string | null>(null);
   const {
@@ -145,6 +149,8 @@ export const RentalsView: React.FC = () => {
 
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<RentalItem | null>(null);
+  const [itemError, setItemError] = useState<string | null>(null);
+  const [containerRentalId, setContainerRentalId] = useState<string | null>(null);
 
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -515,6 +521,7 @@ export const RentalsView: React.FC = () => {
   }, [filteredRentals, selectedRentalId]);
 
   useEffect(() => {
+    setItemError(null);
     if (selectedRentalId) {
       setLoadingActivities(true);
       getRentalActivities(selectedRentalId)
@@ -1388,25 +1395,57 @@ export const RentalsView: React.FC = () => {
 
                     {/* Contenedores */}
                     <div className="space-y-4">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">Equipos asignados</h3>
+                      <h3 className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">Equipos asignados</h3>
+                      <div className="flex flex-col items-start gap-2">
+                        {selectedRental.status === 'active' && (
+                          <button
+                            onClick={() => setContainerRentalId(selectedRental.id)}
+                            disabled={!inventoryLinksReady}
+                            className="text-[10px] text-indigo-600 font-bold hover:underline flex items-center gap-1 uppercase disabled:text-zinc-400 disabled:no-underline"
+                          >
+                            <Plus className="w-3 h-3" /> Agregar contenedor desde Inventario
+                          </button>
+                        )}
                         <button 
-                          onClick={() => { setEditingItem(null); setItemModalOpen(true); }}
-                          className="text-[10px] text-indigo-600 font-bold hover:underline flex items-center gap-1 uppercase"
+                          onClick={() => { setEditingItem(null); setItemError(null); setItemModalOpen(true); }}
+                          className="text-[10px] text-zinc-500 font-bold hover:underline flex items-center gap-1 uppercase"
                         >
-                          <Plus className="w-3 h-3" /> Agregar
+                          <Plus className="w-3 h-3" /> Agregar concepto no inventariado
                         </button>
+                        {!inventoryLinksReady && (
+                          <p className="text-[10px] text-amber-700">No fue posible consultar los vínculos con Inventario.</p>
+                        )}
                       </div>
+                      {itemError && !itemModalOpen && <p role="alert" className="text-[11px] font-medium text-rose-700">{itemError}</p>}
                       <div className="space-y-2">
                         {selectedRental.items && selectedRental.items.length > 0 ? (
                           selectedRental.items.map((item, idx) => (
                             <div key={idx} className="flex justify-between items-center bg-zinc-50 p-3 rounded-xl border border-zinc-100 group">
-                              <span className="text-[11px] font-bold text-zinc-700 truncate">{item.equipment_description || 'Equipo'}</span>
-                              <div className="flex items-center gap-3">
+                              <div className="min-w-0 pr-2">
+                                <span className="block text-[11px] font-bold text-zinc-700 truncate" title={item.equipment_description}>{item.equipment_description || 'Equipo'}</span>
+                                {item.inventory_link && (
+                                  <span className="block text-[9px] font-black text-indigo-600 uppercase tracking-widest">Inventario: {item.inventory_link.internal_id}</span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-3 shrink-0">
                                 <span className="text-[10px] font-black text-zinc-900 bg-white px-2 py-0.5 rounded-lg border border-zinc-200">x{item.quantity}</span>
                                 <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <button onClick={() => { setEditingItem(item); setItemModalOpen(true); }} className="p-1 text-zinc-400 hover:text-indigo-600"><Edit2 size={12} /></button>
-                                  <button onClick={() => { if(window.confirm('¿Eliminar equipo?')) removeRentalItem(item.id, selectedRental.id); }} className="p-1 text-zinc-400 hover:text-rose-600"><Trash2 size={12} /></button>
+                                  {item.inventory_link ? (
+                                    <>
+                                      <button onClick={() => { setEditingRentalId(selectedRental.id); setIsFormOpen(true); }} title="Editar importes en el contrato" aria-label="Editar importes en el contrato" className="p-1 text-zinc-400 hover:text-indigo-600"><Edit2 size={12} /></button>
+                                      <span title="Ligado a Inventario: no se puede eliminar" className="p-1 text-zinc-300"><Lock size={12} /></span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <button onClick={() => { setEditingItem(item); setItemError(null); setItemModalOpen(true); }} className="p-1 text-zinc-400 hover:text-indigo-600"><Edit2 size={12} /></button>
+                                      <button onClick={async () => {
+                                        if (!window.confirm('¿Eliminar equipo?')) return;
+                                        setItemError(null);
+                                        try { await removeRentalItem(item.id, selectedRental.id); }
+                                        catch (err: any) { setItemError(err.message); }
+                                      }} className="p-1 text-zinc-400 hover:text-rose-600"><Trash2 size={12} /></button>
+                                    </>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -1490,7 +1529,8 @@ export const RentalsView: React.FC = () => {
         onComplete={(id) => { setSelectedRentalId(id); setCompleteModalOpen(true); }}
         onCancel={(id) => { setSelectedRentalId(id); setCancelModalOpen(true); }}
         onAddActivity={(id) => { setSelectedRentalId(id); setFollowUpModalOpen(true); }}
-        onManageItems={(id) => { setSelectedRentalId(id); setItemModalOpen(true); }}
+        onManageItems={(id) => { setSelectedRentalId(id); setEditingItem(null); setItemError(null); setItemModalOpen(true); }}
+        onAddContainer={inventoryLinksReady ? (id) => { setSelectedRentalId(id); setContainerRentalId(id); } : undefined}
         onUpdateContract={(id) => { setSelectedRentalId(id); setContractLinkModalOpen(true); }}
         activities={activities}
         loadingActivities={loadingActivities}
@@ -1502,6 +1542,17 @@ export const RentalsView: React.FC = () => {
       />
 
       {/* Modals */}
+      {containerRentalId && rentals.some(r => r.id === containerRentalId) && (
+        <AddInventoryContainerModal
+          rental={rentals.find(r => r.id === containerRentalId)!}
+          onClose={() => setContainerRentalId(null)}
+          onSubmit={async (productId, subtotalMonthly) => {
+            await addInventoryContainer(containerRentalId, productId, subtotalMonthly);
+            // El historial se guardó en la misma transacción: actualizar la vista.
+            if (selectedRentalId === containerRentalId) setActivities(await getRentalActivities(containerRentalId));
+          }}
+        />
+      )}
       <RentalFormModal 
         isOpen={isFormOpen} 
         onClose={() => { setIsFormOpen(false); setFormInitialFocus(undefined); setInitialRentalCustomer(null); }}
@@ -1705,10 +1756,12 @@ export const RentalsView: React.FC = () => {
         )}
 
         {itemModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/50" onClick={() => setItemModalOpen(false)} />
             <motion.div initial={{ scale: 0.95 }} animate={{ scale: 1 }} exit={{ scale: 0.95 }} className="relative bg-white rounded-xl shadow-xl w-full max-w-md p-6">
-              <h3 className="text-lg font-bold mb-4">{editingItem ? 'Editar Contenedor' : 'Agregar Contenedor'}</h3>
+              <h3 className="text-lg font-bold mb-1">{editingItem ? 'Editar concepto' : 'Agregar concepto no inventariado'}</h3>
+              <p className="text-xs text-gray-500 mb-4">La descripción escrita aquí no modifica Inventario.</p>
+              {itemError && <p role="alert" className="mb-3 text-xs font-medium text-rose-700">{itemError}</p>}
               <form onSubmit={async (e) => {
                 e.preventDefault();
                 const form = e.target as HTMLFormElement;
@@ -1728,12 +1781,17 @@ export const RentalsView: React.FC = () => {
                   monthly_total: Number(total.toFixed(2))
                 };
 
-                if (editingItem && selectedRentalId) {
-                  await updateRentalItem(editingItem.id, selectedRentalId, itemData as any);
-                } else if (selectedRentalId) {
-                  await addRentalItem(selectedRentalId, itemData as any);
+                setItemError(null);
+                try {
+                  if (editingItem && selectedRentalId) {
+                    await updateRentalItem(editingItem.id, selectedRentalId, itemData as any);
+                  } else if (selectedRentalId) {
+                    await addRentalItem(selectedRentalId, itemData as any);
+                  }
+                  setItemModalOpen(false);
+                } catch (err: any) {
+                  setItemError(err.message || 'No fue posible guardar el concepto.');
                 }
-                setItemModalOpen(false);
               }}>
                 <div className="space-y-4">
                   <div>

@@ -84,6 +84,8 @@ export interface InventoryAssignment {
   id: string;
   rental_id: string;
   inventory_product_id: string;
+  /** Renglón económico de la renta. Nulo en asignaciones históricas o sin renglón propio. */
+  rental_item_id?: string | null;
   assigned_at: string;
   released_at?: string;
   notes?: string;
@@ -185,6 +187,15 @@ export interface RentalItem {
   source_row_number: number | null;
   created_at: string;
   updated_at: string;
+  /** No es columna de rental_items: se arma desde rental_inventory_assignments. */
+  inventory_link?: RentalItemInventoryLink | null;
+}
+
+export interface RentalItemInventoryLink {
+  assignment_id: string;
+  inventory_product_id: string;
+  internal_id: string;
+  released_at: string | null;
 }
 
 export interface RentalActivity {

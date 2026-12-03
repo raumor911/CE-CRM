@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildCloseRequest, getClosureOperation, isEligibleProduct, parseAmount, rentalTotals, requiresInventoryClose,
-  uniformMonthlyPrice, validateCloseDraft, type CloseDraft,
+  buildCloseRequest, getClosureOperation, isEligibleProduct, parseAmount, quoteMonthlyRent, quoteNonMonthlyConcepts,
+  rentalTotals, requiresInventoryClose, uniformMonthlyPrice, validateCloseDraft, type CloseDraft,
 } from '../src/lib/closeOpportunity';
 import type { Lead, Product, Quote } from '../src/types';
 
@@ -84,4 +84,23 @@ test('cierre: importes, IVA por renglón y prellenado sin ambigüedad', () => {
   assert.equal(uniformMonthlyPrice(quote([4500, 4500])), 4500);
   assert.equal(uniformMonthlyPrice(quote([4500, 5500])), null);
   assert.equal(uniformMonthlyPrice(quote([])), null);
+});
+
+test('cotización de renta: el cobro mensual es solo contenedor más IVA, sin logística ni maniobras', () => {
+  const line = (kind: string, description: string, quantity: number, unit_price: number) => ({ kind, description, quantity, unit_price });
+  const quote = {
+    tax_rate: 0.16, total: 17284,
+    items: [
+      line('container', '20 DC estándar usado', 1, 4500),
+      line('delivery', 'Logística de entrega y regreso', 2, 4500),
+      line('loading', 'Maniobras de carga al camión', 1, 1400),
+    ],
+  } as unknown as Quote;
+  assert.deepEqual(quoteMonthlyRent(quote), { units: 1, subtotal: 4500, tax: 720, total: 5220 });
+  assert.equal(uniformMonthlyPrice(quote), 4500);
+  assert.deepEqual(quoteNonMonthlyConcepts(quote), ['Logística de entrega y regreso', 'Maniobras de carga al camión']);
+
+  const two = { tax_rate: 0.16, items: [line('container', '40 HC', 2, 6000), line('other', 'Seguro', 1, 500)] } as unknown as Quote;
+  assert.deepEqual(quoteMonthlyRent(two), { units: 2, subtotal: 12000, tax: 1920, total: 13920 });
+  assert.equal(quoteMonthlyRent({ tax_rate: 0.16, items: [line('delivery', 'Flete', 1, 900)] } as unknown as Quote).total, 0);
 });

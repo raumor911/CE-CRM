@@ -4,7 +4,7 @@ import type { Lead } from '../../types';
 import { useCloseOpportunity } from '../../hooks/useCloseOpportunity';
 import {
   buildCloseRequest, getClosureOperation, isEligibleProduct, parseAmount, quotedUnits, rentalTotals,
-  uniformMonthlyPrice, validateCloseDraft, type CloseDraft, type CloseLeadRequest, type RentalDraft,
+  quoteMonthlyRent, quoteNonMonthlyConcepts, uniformMonthlyPrice, validateCloseDraft, type CloseDraft, type CloseLeadRequest, type RentalDraft,
 } from '../../lib/closeOpportunity';
 import { formatMoney } from '../../lib/quoteMath';
 import { TAX_RATE } from '../../config/quoteDefaults';
@@ -105,6 +105,13 @@ export const CloseOpportunityModal: React.FC<Props> = ({ lead, mode, pendingUpda
   const totals = rentalTotals(selected.map(id => parseAmount(rental.amounts[id] ?? '') || 0), taxRate);
   const blocked = loading || Boolean(loadError) || activeRentals.length > 1;
 
+  const monthlyLabel = (q: (typeof quotes)[number]) => {
+    const monthly = quoteMonthlyRent(q);
+    if (monthly.units === 0) return `${q.folio} · sin concepto de contenedor`;
+    return `${q.folio} · ${formatMoney(monthly.total)} al mes con IVA${monthly.units > 1 ? ` (${monthly.units} equipos)` : ''}`;
+  };
+  const excluded = quote ? quoteNonMonthlyConcepts(quote) : [];
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (inFlight.current || blocked) return;
@@ -153,7 +160,9 @@ export const CloseOpportunityModal: React.FC<Props> = ({ lead, mode, pendingUpda
             {[
               ['Cliente', lead.lead_name], ['Proyecto', lead.project_name], ['Presupuesto', formatMoney(lead.budget || 0)],
               ['Teléfono', lead.phone], ['Correo', lead.email],
-              ['Cotización aceptada', quotes.length ? quotes.map(q => `${q.folio} · ${formatMoney(q.total)}`).join(', ') : 'Sin cotización aceptada'],
+              ['Cotización aceptada', quotes.length
+                ? quotes.map(q => operation === 'rental' ? monthlyLabel(q) : `${q.folio} · ${formatMoney(q.total)}`).join(', ')
+                : 'Sin cotización aceptada'],
             ].map(([term, value]) => (
               <div key={term as string} className="min-w-0">
                 <dt className={label}>{term}</dt>
@@ -256,9 +265,14 @@ export const CloseOpportunityModal: React.FC<Props> = ({ lead, mode, pendingUpda
                   <span className={label}>Prellenar desde cotización aceptada</span>
                   <select className={field} value={rental.quoteId} onChange={e => applyQuote(e.target.value)}>
                     <option value="">No usar cotización</option>
-                    {quotes.map(q => <option key={q.id} value={q.id}>{q.folio} · {formatMoney(q.total)} al mes</option>)}
+                    {quotes.map(q => <option key={q.id} value={q.id}>{monthlyLabel(q)}</option>)}
                   </select>
                 </label>
+              )}
+              {excluded.length > 0 && (
+                <p className="text-xs text-zinc-600">
+                  El cobro mensual toma solo el contenedor más IVA. No incluye: {excluded.join(', ')}.
+                </p>
               )}
               {quote && uniformMonthlyPrice(quote) === null && (
                 <p className="text-xs text-zinc-600">
