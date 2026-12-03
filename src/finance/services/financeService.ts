@@ -22,6 +22,8 @@ import {
   FinanceMonthPeriod,
   FinanceLinkEntityType,
   FinanceMonthlySummary,
+  FinancePayrollProfile,
+  FinanceRecurringExpense,
   FinancePayrollBatchDraft,
   FinancePayrollBatchPaymentDraft,
   FinancePayrollCompensationChangeDraft,
@@ -44,6 +46,14 @@ export const ANNUAL_PROJECTION_NOTE =
 const ANNUAL_MONTH_CONCURRENCY = 3;
 
 const toCents = (amount: number) => Math.round(amount * 100);
+
+// Reglas de inclusión del resumen mensual; el reporte mensual usa exactamente las mismas.
+export const isRecordedExpense = (expense: Pick<FinanceExpense, 'status' | 'sourceType'>) =>
+  expense.status !== 'CANCELLED' && expense.sourceType !== 'RECURRING' && expense.sourceType !== 'PAYROLL';
+export const recordedExpenseAmount = (expense: Pick<FinanceExpense, 'amount' | 'paidAmount'>) =>
+  Number(expense.paidAmount ?? expense.amount);
+export const isProjectedRecurring = (recurring: Pick<FinanceRecurringExpense, 'status'>) => recurring.status === 'ACTIVE';
+export const isProjectedPayroll = (profile: Pick<FinancePayrollProfile, 'active'>) => Boolean(profile.active);
 
 type AuditMeta = {
   userId?: string | null;
@@ -80,9 +90,9 @@ export type ContainerPurchaseCostInput = AuditMeta & Pick<ContainerPurchaseInput
 };
 
 // Códigos de fin_expense_categories.
-const CONTAINER_PURCHASE_CATEGORY = 'CONTAINER_PURCHASE';
-const INVENTORY_PURCHASE_CATEGORY = 'INVENTORY_PURCHASE';
-const FREIGHT_CATEGORY = 'DIRECT_FREIGHT';
+export const CONTAINER_PURCHASE_CATEGORY = 'CONTAINER_PURCHASE';
+export const INVENTORY_PURCHASE_CATEGORY = 'INVENTORY_PURCHASE';
+export const FREIGHT_CATEGORY = 'DIRECT_FREIGHT';
 
 export const isPurchaseExpense = (expense: Pick<FinanceExpense, 'categoryId'>) =>
   expense.categoryId === CONTAINER_PURCHASE_CATEGORY || expense.categoryId === INVENTORY_PURCHASE_CATEGORY;
@@ -1400,7 +1410,8 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
     return repository.createExpenseAttachmentSignedUrl(attachment.file_path);
   };
 
-  const getMonthlyFinancialSummary = async (year: number, month: number): Promise<FinanceMonthlySummary> => {
+  // Una sola lectura de cada fuente del mes. No escribe nada.
+  const loadMonthlyFinanceData = async (year: number, month: number) => {
     const period = await getMonthPeriodSnapshot(year, month);
     const startDate = format(startOfMonth(new Date(year, month - 1, 1)), 'yyyy-MM-dd');
     const endDate = format(endOfMonth(new Date(year, month - 1, 1)), 'yyyy-MM-dd');
@@ -1413,6 +1424,12 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
       repository.listPayrollProfiles(),
     ]);
 
+    return { year, month, period, startDate, endDate, salesIncome, rentalIncome, expenses, recurringExpenses, payrollProfiles };
+  };
+
+  const summarizeMonth = ({
+    year, month, period, startDate, endDate, salesIncome, rentalIncome, expenses, recurringExpenses, payrollProfiles,
+  }: Awaited<ReturnType<typeof loadMonthlyFinanceData>>): FinanceMonthlySummary => {
     const paidExpenses = expenses.filter(item => item.status === 'PAID');
     const activeExpenses = expenses.filter(item => item.status !== 'CANCELLED');
 
@@ -1448,13 +1465,13 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
 
     // Sumamos el valor proyectado (expected_amount) de los perfiles recurrentes activos
     const pendingRecurring = sumAmount(
-      recurringExpenses.filter(item => item.status === 'ACTIVE'),
+      recurringExpenses.filter(isProjectedRecurring),
       item => Number(item.expected_amount)
     );
 
     // Sumamos el valor proyectado (estimated_monthly_cost) de los perfiles de nómina activos
     const pendingPayroll = sumAmount(
-      payrollProfiles.filter(item => item.active),
+      payrollProfiles.filter(isProjectedPayroll),
       item => Number(item.estimated_monthly_cost)
     );
 
@@ -1464,17 +1481,11 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
 
     // Para evitar duplicar, solo sumamos los egresos registrados que NO vienen de recurrencia ni nómina
     // (porque esos ya se están considerando arriba en sus proyecciones de perfiles activos)
-    const capturedExpensesTotal = sumAmount(
-      activeExpenses.filter(item => item.sourceType !== 'RECURRING' && item.sourceType !== 'PAYROLL'),
-      item => Number(item.paidAmount ?? item.amount)
-    );
+    const recordedExpenses = expenses.filter(isRecordedExpense);
+    const capturedExpensesTotal = sumAmount(recordedExpenses, recordedExpenseAmount);
 
-    const capturedByCategory = (code: string) => sumAmount(
-      activeExpenses.filter(
-        item => item.sourceType !== 'RECURRING' && item.sourceType !== 'PAYROLL' && item.categoryId === code
-      ),
-      item => Number(item.paidAmount ?? item.amount)
-    );
+    const capturedByCategory = (code: string) =>
+      sumAmount(recordedExpenses.filter(item => item.categoryId === code), recordedExpenseAmount);
 
     const totalExpenses = capturedExpensesTotal + pendingRecurring + pendingPayroll;
     const netCashFlow = totalIncome - totalExpenses;
@@ -1514,6 +1525,9 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
       dataGapNotes: [...salesIncome.dataGapNotes, ...rentalIncome.dataGapNotes],
     };
   };
+
+  const getMonthlyFinancialSummary = async (year: number, month: number): Promise<FinanceMonthlySummary> =>
+    summarizeMonth(await loadMonthlyFinanceData(year, month));
 
   // Solo lectura: reutiliza el resumen mensual y nunca crea, cierra ni paga periodos.
   const getAnnualFinancialSummary = async (year: number): Promise<FinanceAnnualSummary> => {
@@ -1715,6 +1729,7 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
     createExpenseAttachment,
     deleteExpenseAttachment,
     getExpenseAttachmentSignedUrl,
+    loadMonthlyFinanceData,
     getMonthlyFinancialSummary,
     getAnnualFinancialSummary,
     getInventoryCost,
@@ -1739,3 +1754,4 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
 
 export const financeService = createFinanceService();
 export type FinanceService = ReturnType<typeof createFinanceService>;
+export type FinanceMonthData = Awaited<ReturnType<FinanceService['loadMonthlyFinanceData']>>;
