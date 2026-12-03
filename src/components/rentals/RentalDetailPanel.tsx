@@ -22,6 +22,8 @@ interface RentalDetailPanelProps {
   onCancel: (rentalId: string) => void;
   onAddActivity: (rentalId: string) => void;
   onManageItems: (rentalId: string) => void;
+  /** Sin definir cuando no fue posible consultar los vínculos con Inventario. */
+  onAddContainer?: (rentalId: string) => void;
   onUpdateContract: (rentalId: string) => void;
   activities: RentalActivity[];
   loadingActivities: boolean;
@@ -42,6 +44,7 @@ export const RentalDetailPanel: React.FC<RentalDetailPanelProps> = ({
   onCancel,
   onAddActivity,
   onManageItems,
+  onAddContainer,
   onUpdateContract,
   activities,
   loadingActivities,
@@ -226,21 +229,36 @@ export const RentalDetailPanel: React.FC<RentalDetailPanelProps> = ({
                   <h3 className="text-[11px] font-black text-zinc-400 uppercase tracking-[0.2em]">
                     Equipos Asignados
                   </h3>
-                  {rental.status === 'active' && (
-                    <button 
-                      onClick={() => onManageItems(rental.id)}
-                      className="text-[10px] text-indigo-600 font-black uppercase tracking-widest hover:underline flex items-center gap-1"
-                    >
-                      <Plus size={12} /> Gestionar
-                    </button>
-                  )}
                 </div>
+                {rental.status === 'active' && (
+                  <div className="flex flex-col items-start gap-3">
+                    {onAddContainer ? (
+                      <button
+                        onClick={() => onAddContainer(rental.id)}
+                        className="text-[10px] text-indigo-600 font-black uppercase tracking-widest hover:underline flex items-center gap-1"
+                      >
+                        <Plus size={12} /> Agregar contenedor desde Inventario
+                      </button>
+                    ) : (
+                      <p className="text-[10px] font-bold text-amber-700">No fue posible consultar los vínculos con Inventario.</p>
+                    )}
+                    <button
+                      onClick={() => onManageItems(rental.id)}
+                      className="text-[10px] text-zinc-500 font-black uppercase tracking-widest hover:underline flex items-center gap-1"
+                    >
+                      <Plus size={12} /> Agregar concepto no inventariado
+                    </button>
+                  </div>
+                )}
                 <div className="space-y-3">
                   {rental.items && rental.items.length > 0 ? (
                     rental.items.map((item, idx) => (
                       <div key={idx} className="flex justify-between items-center bg-zinc-50 p-4 rounded-2xl border border-zinc-100">
                         <div className="min-w-0 pr-4">
                           <p className="text-xs font-black text-zinc-900 uppercase tracking-tight truncate">{item.equipment_description}</p>
+                          {item.inventory_link && (
+                            <p className="text-[9px] font-black text-indigo-600 uppercase tracking-widest mt-0.5">Inventario: {item.inventory_link.internal_id}</p>
+                          )}
                           <p className="text-[9px] text-zinc-400 font-bold uppercase tracking-widest mt-0.5">
                             {item.quantity} {item.quantity === 1 ? 'unidad' : 'unidades'}
                           </p>

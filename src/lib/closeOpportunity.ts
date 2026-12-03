@@ -59,6 +59,19 @@ export const rentalTotals = (amounts: number[], taxRate: number) => {
   return { subtotal: subtotal / 100, tax: tax / 100, total: (subtotal + tax) / 100 };
 };
 
+/**
+ * Cobro mensual que sale de una cotización de renta: solo los contenedores más IVA.
+ * Logística de entrega y regreso, maniobras y demás servicios no se cobran cada mes.
+ */
+export const quoteMonthlyRent = (quote: Quote) => {
+  const units = containerLines(quote).flatMap(line => Array<number>(line.quantity).fill(Number(line.unit_price)));
+  return { units: units.length, ...rentalTotals(units, Number(quote.tax_rate)) };
+};
+
+/** Conceptos cotizados que quedan fuera del cobro mensual. */
+export const quoteNonMonthlyConcepts = (quote: Quote): string[] =>
+  quote.items.filter(item => item.kind !== 'container').map(item => item.description);
+
 export const parseAmount = (value: string): number => {
   const clean = value.replace(/[$,\s]/g, '');
   return /^\d+(\.\d{1,2})?$/.test(clean) ? Number(clean) : NaN;

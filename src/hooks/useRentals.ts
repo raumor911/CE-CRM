@@ -6,6 +6,15 @@ import {
   cleanCustomerName,
   normalizeCustomerPhone,
 } from '../utils/customerIdentity';
+import {
+  attachInventoryLinks,
+  containerErrorMessage,
+  itemDeleteErrorMessage,
+  keepInventoryLinks,
+  toInventoryLink,
+  UNVERIFIED_MESSAGE,
+  type InventoryLinkRow,
+} from '../lib/rentalInventory';
 
 export type { RentalItem, RentalActivity };
 
@@ -13,27 +22,50 @@ export type RentalWithItems = Rental & {
   items: RentalItem[];
 };
 
+/**
+ * Asignaciones ligadas a un renglón. Es una consulta aparte para que Rentas siga cargando
+ * aunque la migración del vínculo todavía no esté aplicada.
+ */
+const fetchInventoryLinks = async (rentalId?: string): Promise<InventoryLinkRow[] | null> => {
+  let query = supabase
+    .from('rental_inventory_assignments')
+    .select('id, rental_item_id, inventory_product_id, released_at, product:inventory_products(internal_id)')
+    .not('rental_item_id', 'is', null);
+  if (rentalId) query = query.eq('rental_id', rentalId);
+  const { data, error } = await query;
+  if (error) {
+    console.warn('No fue posible consultar los vínculos con Inventario:', error);
+    return null;
+  }
+  return (data || []) as unknown as InventoryLinkRow[];
+};
+
 export const useRentals = () => {
   const { user } = useAuth();
   const [rentals, setRentals] = useState<RentalWithItems[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [inventoryLinksReady, setInventoryLinksReady] = useState(true);
 
   const fetchRentals = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const { data, error: fetchError } = await supabase
-        .from('rentals')
-        .select('*, rental_items (*)')
-        .order('created_at', { ascending: false });
+      const [{ data, error: fetchError }, links] = await Promise.all([
+        supabase
+          .from('rentals')
+          .select('*, rental_items (*)')
+          .order('created_at', { ascending: false }),
+        fetchInventoryLinks(),
+      ]);
 
       if (fetchError) throw fetchError;
+      setInventoryLinksReady(links !== null);
 
       // Mapeamos 'rental_items' al campo 'items' requerido
       const formattedData: RentalWithItems[] = (data || []).map((rental) => ({
         ...rental,
-        items: rental.rental_items || [],
+        items: attachInventoryLinks(rental.rental_items || [], links ?? []),
       }));
 
       setRentals(formattedData);
@@ -44,6 +76,61 @@ export const useRentals = () => {
       setLoading(false);
     }
   }, []);
+
+  // Recarga una sola renta sin poner toda la vista en estado de carga.
+  const refreshRental = async (rentalId: string) => {
+    const [{ data, error: fetchError }, links] = await Promise.all([
+      supabase.from('rentals').select('*, rental_items (*)').eq('id', rentalId).maybeSingle(),
+      fetchInventoryLinks(rentalId),
+    ]);
+    if (fetchError || !data) {
+      console.warn('No fue posible volver a consultar la renta:', fetchError);
+      return;
+    }
+    setRentals(prev => prev.map(r => r.id === rentalId
+      ? {
+          ...data,
+          items: links === null
+            ? keepInventoryLinks(data.rental_items || [], r.items)
+            : attachInventoryLinks(data.rental_items || [], links),
+        }
+      : r));
+  };
+
+  // Renglón + asignación + inventario + totales en una sola transacción del servidor.
+  const addInventoryContainer = async (rentalId: string, productId: string, subtotalMonthly: number) => {
+    const current = rentals.find(r => r.id === rentalId);
+    if (!current?.updated_at) {
+      throw new Error('No se encontró la versión actual de la renta. Actualiza la página.');
+    }
+
+    const { data, error: rpcError } = await supabase.rpc('add_inventory_container_to_active_rental', {
+      p_rental_id: rentalId,
+      p_inventory_product_id: productId,
+      p_expected_updated_at: current.updated_at,
+      p_subtotal_monthly: subtotalMonthly,
+    });
+
+    const response = data as {
+      rental?: Rental;
+      item?: RentalItem;
+      assignment?: { id: string; rental_item_id: string; inventory_product_id: string; released_at: string | null };
+      product?: { id: string; internal_id: string };
+    } | null;
+    const { rental, item, assignment, product } = response ?? {};
+    const verified = rental?.id === rentalId && !!item?.id && assignment?.rental_item_id === item.id && product?.id === productId;
+
+    if (rpcError || !verified) {
+      await refreshRental(rentalId);
+      throw new Error(rpcError ? containerErrorMessage(rpcError) : UNVERIFIED_MESSAGE);
+    }
+
+    const linkedItem: RentalItem = {
+      ...item!,
+      inventory_link: toInventoryLink({ ...assignment!, product: product! }),
+    };
+    setRentals(prev => prev.map(r => r.id === rentalId ? { ...rental!, items: [...r.items, linkedItem] } : r));
+  };
 
   const updateAssignedInventory = async (rentalId: string, status: ProductOperationalStatus, location?: ProductLocation) => {
     try {
@@ -318,7 +405,7 @@ export const useRentals = () => {
 
       setRentals(prev => prev.map(r =>
         r.id === rentalId
-          ? { ...response.rental!, items: response.items! }
+          ? { ...response.rental!, items: keepInventoryLinks(response.items!, r.items) }
           : r
       ));
 
@@ -492,7 +579,7 @@ export const useRentals = () => {
       // Actualizar estado local
       setRentals(prev => prev.map(r => 
         r.id === rentalId 
-          ? { ...r, items: r.items.map(i => i.id === itemId ? updatedItem : i) }
+          ? { ...r, items: r.items.map(i => i.id === itemId ? { ...updatedItem, inventory_link: i.inventory_link } : i) }
           : r
       ));
 
@@ -527,7 +614,7 @@ export const useRentals = () => {
         .delete()
         .eq('id', itemId);
 
-      if (deleteError) throw deleteError;
+      if (deleteError) throw new Error(itemDeleteErrorMessage(deleteError));
 
       // Actualizar estado local
       setRentals(prev => prev.map(r => 
@@ -660,7 +747,9 @@ export const useRentals = () => {
     rentals,
     loading,
     error,
+    inventoryLinksReady,
     fetchRentals,
+    addInventoryContainer,
     createRental,
     updateRental,
     updateRentalContractWithItems,
