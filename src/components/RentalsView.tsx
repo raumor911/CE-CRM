@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useRentals, RentalWithItems } from '../hooks/useRentals';
 import { useRentalPayments } from '../hooks/useRentalPayments';
 import { RentalActivity, RentalItem, RentalPayment } from '../types';
+import { summarizeRentalPayments } from '../lib/rentalPaymentTotals';
 import { RentalFormModal } from './modals/RentalFormModal';
 import { AddInventoryContainerModal } from './modals/AddInventoryContainerModal';
 import type { ExistingRentalCustomer } from '../types';
@@ -49,6 +50,7 @@ import { format, differenceInDays, startOfDay } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { motion, AnimatePresence } from 'motion/react';
 import { RentalDetailPanel } from './rentals/RentalDetailPanel';
+import { rentalDisplayStatus, rentalGroupStatusLabel } from '../lib/rentalStatus';
 
 
 
@@ -232,24 +234,20 @@ export const RentalsView: React.FC = () => {
   const { 
     activeCount, 
     expiring60DaysCount, 
-    totalMonthlyWithVAT,
     upcomingExpirations
   } = useMemo(() => {
     const today = startOfDay(new Date());
     let active = 0;
     let expiring60 = 0;
-    let totalVAT = 0;
-
     const expirations: UpcomingExpiration[] = [];
 
     rentals.forEach(rental => {
       const isRentalActive = rental.status === 'active';
       
       if (isRentalActive) {
-        active++;
+        if (rentalDisplayStatus(rental, today) === 'active') active++;
         
         const rentalTotal = rental.monthly_amount_total || rental.items?.reduce((sum, item) => sum + (Number(item.monthly_total) || 0), 0) || 0;
-        totalVAT += Number(rentalTotal);
 
         if (rental.contractual_end_date) {
           const endDate = parseLocalDate(rental.contractual_end_date);
@@ -280,7 +278,6 @@ export const RentalsView: React.FC = () => {
     return { 
       activeCount: active, 
       expiring60DaysCount: expiring60, 
-      totalMonthlyWithVAT: totalVAT,
       upcomingExpirations: expirations.slice(0, 5)
     };
   }, [rentals]);
@@ -297,18 +294,10 @@ export const RentalsView: React.FC = () => {
     });
   }, [payments, rentals]);
 
-  const { expected, confirmed, pending, progress } = useMemo(() => {
-    let exp = 0;
-    let conf = 0;
-    let pend = 0;
-    payments.forEach(p => {
-      exp += Number(p.expected_amount);
-      if (p.status === 'confirmed') conf += Number(p.expected_amount);
-      if (p.status === 'pending_confirmation') pend += Number(p.expected_amount);
-    });
-    const prog = exp > 0 ? (conf / exp) * 100 : 0;
-    return { expected: exp, confirmed: conf, pending: pend, progress: prog };
-  }, [payments]);
+  const { expected, confirmed, pending, progress } = useMemo(
+    () => summarizeRentalPayments(payments),
+    [payments],
+  );
 
   const filteredPayments = useMemo(() => {
     let sorted = [...paymentsWithDetails];
@@ -352,7 +341,7 @@ export const RentalsView: React.FC = () => {
   // Filtrado de Rentas Principal
   const filteredRentals = useMemo(() => {
     return rentals.filter(rental => {
-      if (filters.status !== 'all' && rental.status !== filters.status) return false;
+      if (filters.status !== 'all' && rentalDisplayStatus(rental) !== filters.status) return false;
       
       if (filters.payment !== 'all') {
         const pState = paymentStateMap.get(rental.id)?.state || 'not_applicable';
@@ -481,11 +470,7 @@ export const RentalsView: React.FC = () => {
       if (pendingCount > 0) paymentStatus = `${pendingCount} pendientes`;
       else if (applicableCount > 0 && pendingCount === 0) paymentStatus = 'Al corriente';
 
-      const activeCount = clientRentals.filter(r => r.status === 'active').length;
-      const completedCount = clientRentals.filter(r => r.status === 'completed').length;
-      let rentalStatus = 'Mixto';
-      if (activeCount === clientRentals.length) rentalStatus = 'Activa';
-      else if (completedCount === clientRentals.length) rentalStatus = 'Finalizada';
+      const rentalStatus = rentalGroupStatusLabel(clientRentals);
 
       let latestActivityAt = clientRentals[0].updated_at;
       clientRentals.forEach(r => {
@@ -544,7 +529,7 @@ export const RentalsView: React.FC = () => {
   const getStatusLabel = (status: string) => {
     switch (status) {
       case 'active': return 'Activa';
-      case 'completed': return 'Completada';
+      case 'completed': return 'Finalizada';
       case 'cancelled': return 'Cancelada';
       default: return status;
     }
@@ -598,7 +583,7 @@ export const RentalsView: React.FC = () => {
             icon={payments.filter(p => p.status === 'pending_confirmation').length > 0 ? <CreditCard className="w-4 h-4 text-amber-600" /> : <CheckCircle2 className="w-4 h-4 text-green-600" />} 
             color={payments.filter(p => p.status === 'pending_confirmation').length > 0 ? "amber" : "green"} 
           />
-          <KpiCard title="Valor mensual" value={formatCurrency(totalMonthlyWithVAT)} icon={<DollarSign className="w-4 h-4 text-green-600" />} color="green" />
+          <KpiCard title="Valor mensual" value={formatCurrency(expected)} icon={<DollarSign className="w-4 h-4 text-green-600" />} color="green" />
         </div>
 
         {/* Main Grid */}
@@ -921,7 +906,7 @@ export const RentalsView: React.FC = () => {
                             >
                               <option value="all">Todos</option>
                               <option value="active">Activas</option>
-                              <option value="completed">Completadas</option>
+                              <option value="completed">Finalizadas</option>
                               <option value="cancelled">Canceladas</option>
                             </select>
                           </div>
@@ -1193,9 +1178,9 @@ export const RentalsView: React.FC = () => {
                                                 <p className="font-black text-zinc-900 text-sm">{formatCurrency(calculateTotal(rental))}</p>
                                                 <span className={cn(
                                                   "px-1.5 py-0.5 rounded-lg text-[8px] font-black uppercase tracking-widest mt-1.5 inline-block border shadow-sm",
-                                                  getStatusColor(rental.status)
+                                                  getStatusColor(rentalDisplayStatus(rental))
                                                 )}>
-                                                  {getStatusLabel(rental.status)}
+                                                  {getStatusLabel(rentalDisplayStatus(rental))}
                                                 </span>
                                               </div>
                                             </div>
@@ -1278,9 +1263,9 @@ export const RentalsView: React.FC = () => {
                                   <td className="px-6 py-3 text-right">
                                     <span className={cn(
                                       "px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-tighter border",
-                                      getStatusColor(rental.status)
+                                      getStatusColor(rentalDisplayStatus(rental))
                                     )}>
-                                      {getStatusLabel(rental.status)}
+                                      {getStatusLabel(rentalDisplayStatus(rental))}
                                     </span>
                                   </td>
                                 </tr>
@@ -1353,9 +1338,9 @@ export const RentalsView: React.FC = () => {
                     <div className="flex justify-between items-start mb-4">
                       <span className={cn(
                         "inline-flex items-center px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-widest border shadow-sm",
-                        getStatusColor(selectedRental.status)
+                        getStatusColor(rentalDisplayStatus(selectedRental))
                       )}>
-                        {getStatusLabel(selectedRental.status)}
+                        {getStatusLabel(rentalDisplayStatus(selectedRental))}
                       </span>
                       <button 
                         onClick={() => { setEditingRentalId(selectedRental.id); setIsFormOpen(true); }}

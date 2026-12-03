@@ -21,6 +21,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Lead } from './types';
 import { useLeadAutomation } from './hooks/useLeadAutomation';
 import { useSupabaseLeads } from './hooks/useSupabaseLeads';
+import { useEnsureMonthlyPayments } from './hooks/useEnsureMonthlyPayments';
 import { cn } from './lib/utils';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from './context/AuthContext';
@@ -47,6 +48,7 @@ interface PendingClose {
 export default function App() {
   const { user, loading: authLoading, signOut, isPasswordRecovery, session, clearPasswordRecovery } = useAuth();
   const { leads, loading, createLead: supabaseCreateLead, updateLead: supabaseUpdateLead, refreshLead, closeLeadWithInventory } = useSupabaseLeads();
+  useEnsureMonthlyPayments(Boolean(user) && !isPasswordRecovery);
   const [pendingClose, setPendingClose] = useState<PendingClose | null>(null);
   const commercialLeads = useMemo(() => getCommercialLeads(leads), [leads]);
   const [isModalOpen, setIsModalOpen] = useState(false);

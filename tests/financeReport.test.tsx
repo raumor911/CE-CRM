@@ -129,19 +129,86 @@ test('rentas: usa base e IVA guardados solo cuando cuadran; si no, una línea es
   }
 });
 
+test('rentas: el reporte muestra fecha límite, estado y origen del seguimiento de pagos', async () => {
+  const data = await world({ rentals: [{
+    ...rental('r1', 232, { subtotal: 200, tax: 32, parentTotal: 232, lines: [] }),
+    payment_period: '2025-03-01', payment_due_date: '2025-03-15', payment_status: 'pending_confirmation',
+  }] }).build('RENTALS');
+  const row = data.sections[0].rows[0];
+  assert.equal(row.date, '2025-03-15');
+  assert.equal(row.status, 'Pendiente de confirmación');
+  assert.equal(row.origin, 'Seguimiento de pagos');
+});
+
 test('rentas: el adaptador lee los campos fiscales sin cambiar el importe mensual', async t => {
-  let selected = '';
-  t.mock.method(supabase, 'from', () => ({
-    select: async (columns: string) => {
-      selected = columns;
-      return { data: [{ id: 'r', customer_name: 'C', start_date: '2025-01-01', status: 'active', subtotal_monthly: 100, tax_monthly: 16,
-        monthly_amount_total: 116, items: [{ id: 'i', equipment_description: '20 DC', quantity: 1, subtotal_monthly: 100, tax_monthly: 16, monthly_total: 116 }] }], error: null };
-    },
-  }) as any);
+  const selections: Record<string, string> = {};
+  const mockQuery = (table: string) => {
+    const query: any = {
+      select: (columns: string) => { selections[table] = columns; return query; },
+      eq: () => query,
+      in: () => query,
+      gte: () => query,
+      lte: () => query,
+      then: (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => Promise.resolve({
+        data: table === 'rental_payments'
+          ? [{ id: 'p', rental_id: 'r', payment_period: '2025-03-01', payment_due_date: '2025-03-10', expected_amount: 116, status: 'confirmed' }]
+          : [{ id: 'r', customer_name: 'C', project_name: 'P', subtotal_monthly: 100, tax_monthly: 16,
+            monthly_amount_total: 116, items: [{ id: 'i', equipment_description: '20 DC', quantity: 1, subtotal_monthly: 100, tax_monthly: 16, monthly_total: 116 }] }],
+        error: null,
+      }).then(resolve, reject),
+    };
+    return query;
+  };
+  t.mock.method(supabase, 'from', (table: string) => mockQuery(table));
   const result = await rentalIncomeAdapter.getCollectedRentalIncome('2025-03-01', '2025-03-31');
   assert.equal(result.total, 116);
-  assert.match(selected, /subtotal_monthly, tax_monthly, monthly_amount_total, items:rental_items\(/);
+  assert.match(selections.rentals, /subtotal_monthly, tax_monthly, monthly_amount_total, items:rental_items\(/);
   assert.deepEqual(result.items[0].fiscal?.lines[0], { id: 'i', description: '20 DC', quantity: 1, subtotal: 100, tax: 16, total: 116 });
+});
+
+test('rentas: ingreso del periodo usa pagos esperados confirmados y pendientes, no todos los contratos activos', async t => {
+  const payments = [
+    { id: 'pay-confirmed', rental_id: 'r1', payment_period: '2026-12-01', payment_due_date: '2026-12-11', expected_amount: 20880, status: 'confirmed', confirmed_at: '2026-12-01T10:00:00Z' },
+    { id: 'pay-pending', rental_id: 'r2', payment_period: '2026-12-01', payment_due_date: '2026-12-12', expected_amount: 11600, status: 'pending_confirmation', confirmed_at: null },
+    { id: 'pay-other-month', rental_id: 'r3', payment_period: '2026-11-01', payment_due_date: '2026-11-11', expected_amount: 9999, status: 'confirmed', confirmed_at: '2026-11-11T10:00:00Z' },
+  ];
+  const rentals = [
+    { id: 'r1', customer_name: 'Cliente A', project_name: 'Proyecto A', start_date: '2026-01-01', status: 'active', monthly_amount_total: 80000 },
+    { id: 'r2', customer_name: 'Cliente B', project_name: 'Proyecto B', start_date: '2026-02-01', status: 'active', monthly_amount_total: 49340 },
+    { id: 'r3', customer_name: 'Cliente C', project_name: 'Proyecto C', start_date: '2026-01-01', status: 'active', monthly_amount_total: 90000 },
+  ];
+  const queried: string[] = [];
+  const mockQuery = (table: string) => {
+    const filters = new Map<string, unknown>();
+    const query: any = {
+      select: () => query,
+      eq: (column: string, value: unknown) => { filters.set(column, value); return query; },
+      in: (column: string, values: unknown[]) => { filters.set(column, values); return query; },
+      gte: (column: string, value: unknown) => { filters.set(`${column}>=`, value); return query; },
+      lte: (column: string, value: unknown) => { filters.set(`${column}<=`, value); return query; },
+      then: (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => {
+        let rows: any[] = table === 'rental_payments' ? payments : table === 'rentals' ? rentals : [];
+        const period = filters.get('payment_period');
+        if (period) rows = rows.filter(row => row.payment_period === period);
+        const ids = filters.get('id');
+        if (Array.isArray(ids)) rows = rows.filter(row => ids.includes(row.id));
+        const from = filters.get('start_date>=') as string | undefined;
+        const to = filters.get('start_date<=') as string | undefined;
+        if (from && to) rows = rows.filter(row => row.start_date >= from && row.start_date <= to);
+        return Promise.resolve({ data: rows, error: null }).then(resolve, reject);
+      },
+    };
+    return query;
+  };
+  t.mock.method(supabase, 'from', (table: string) => { queried.push(table); return mockQuery(table); });
+
+  const result = await rentalIncomeAdapter.getCollectedRentalIncome('2026-12-01', '2026-12-31');
+  assert.equal(result.total, 32480);
+  assert.deepEqual(result.items.map(item => [item.amount, (item as any).payment_status, (item as any).payment_period]), [
+    [20880, 'confirmed', '2026-12-01'],
+    [11600, 'pending_confirmation', '2026-12-01'],
+  ]);
+  assert.ok(queried.includes('rental_payments'));
 });
 
 test('egresos registrados: estados, origen, paidAmount y filtros de categoría concilian con su columna', async () => {
@@ -306,4 +373,34 @@ test('interfaz: el generador aparece debajo del detalle mensual y antes de las n
   for (const text of [...Object.values(REPORT_TYPE_LABELS), 'Generar PDF', 'Exportar Excel', 'Información adicional']) {
     assert.ok(html.includes(text), text);
   }
+});
+
+test('rentas: el mes de inicio registra el primer pago sin renglón en seguimiento y sin duplicar', async t => {
+  const rentals = [
+    { id: 'new', customer_name: 'N', start_date: '2026-12-01', status: 'active', monthly_amount_total: 5800 },
+    { id: 'paid', customer_name: 'P', start_date: '2026-12-05', status: 'active', monthly_amount_total: 100 },
+    { id: 'void', customer_name: 'V', start_date: '2026-12-06', status: 'cancelled', monthly_amount_total: 700 },
+    { id: 'old', customer_name: 'O', start_date: '2026-05-01', status: 'active', monthly_amount_total: 900 },
+  ];
+  const payments = [{ id: 'p', rental_id: 'paid', payment_period: '2026-12-01', payment_due_date: '2026-12-05', expected_amount: 100, status: 'confirmed' }];
+  t.mock.method(supabase, 'from', (table: string) => {
+    const filters: ((row: any) => boolean)[] = [];
+    const query: any = {
+      select: () => query,
+      eq: (column: string, value: unknown) => { filters.push(row => row[column] === value); return query; },
+      in: (column: string, values: unknown[]) => { filters.push(row => values.includes(row[column])); return query; },
+      gte: (column: string, value: string) => { filters.push(row => row[column] >= value); return query; },
+      lte: (column: string, value: string) => { filters.push(row => row[column] <= value); return query; },
+      then: (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => Promise.resolve({
+        data: ((table === 'rentals' ? rentals : payments) as any[]).filter(row => filters.every(filter => filter(row))),
+        error: null,
+      }).then(resolve, reject),
+    };
+    return query;
+  });
+
+  const result = await rentalIncomeAdapter.getCollectedRentalIncome('2026-12-01', '2026-12-31');
+  assert.equal(result.total, 5900);
+  assert.deepEqual(result.items.map(item => [item.rental_id, item.concept, item.amount]),
+    [['new', 'FIRST_PAYMENT', 5800], ['paid', undefined, 100]]);
 });
