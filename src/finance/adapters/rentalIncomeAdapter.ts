@@ -5,7 +5,7 @@ export const rentalIncomeAdapter = {
   async getCollectedRentalIncome(startDate: string, endDate: string): Promise<FinanceCollectedIncomeResult> {
     const { data, error } = await supabase
       .from('rentals')
-      .select('id, customer_name, project_name, start_date, effective_end_date, status, monthly_amount_total, items:rental_items(monthly_total)');
+      .select('id, customer_name, project_name, start_date, effective_end_date, status, subtotal_monthly, tax_monthly, monthly_amount_total, items:rental_items(id, equipment_description, quantity, subtotal_monthly, tax_monthly, monthly_total)');
 
     if (error) throw error;
 
@@ -29,6 +29,20 @@ export const rentalIncomeAdapter = {
           amount: Number(rentalTotal),
           collected_at: rental.start_date, // Usamos start_date como referencia temporal
           notes: 'Valor mensual de renta (activa en el periodo)',
+          // Campos fiscales ya guardados; solo los usa el reporte mensual.
+          fiscal: {
+            subtotal: rental.subtotal_monthly ?? null,
+            tax: rental.tax_monthly ?? null,
+            parentTotal: rental.monthly_amount_total ?? null,
+            lines: (rental.items || []).map((line: any) => ({
+              id: line.id,
+              description: line.equipment_description,
+              quantity: line.quantity ?? 1,
+              subtotal: line.subtotal_monthly ?? null,
+              tax: line.tax_monthly ?? null,
+              total: line.monthly_total ?? null,
+            })),
+          },
         };
       })
       .filter(item => item.amount > 0);

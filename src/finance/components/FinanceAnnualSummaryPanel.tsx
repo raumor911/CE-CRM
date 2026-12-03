@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { formatCurrency } from '../../lib/utils';
 import { FinanceAnnualAmounts, FinanceAnnualSummary } from '../types';
+import { FinanceReportBuilder } from './FinanceReportBuilder';
 import { EmptyState, FinanceCard, FinancialMetricCard } from './shared';
 
 const columns: Array<{ key: keyof FinanceAnnualAmounts; label: string; strong?: boolean }> = [
@@ -125,6 +126,8 @@ export const FinanceAnnualSummaryPanel: React.FC<{
           </div>
         )}
       </FinanceCard>
+
+      <FinanceReportBuilder key={summary.year} summary={summary} onReload={onReload} />
 
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
         <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-700">Notas de trazabilidad</p>

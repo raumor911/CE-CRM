@@ -291,7 +291,23 @@ export interface FinanceEvent {
   created_at: string;
 }
 
+export interface FinanceRentalFiscalSource {
+  subtotal: number | null;
+  tax: number | null;
+  parentTotal: number | null;
+  lines: Array<{
+    id: string;
+    description: string;
+    quantity: number;
+    /** Precio unitario sin IVA; tax y total son del renglón. */
+    subtotal: number | null;
+    tax: number | null;
+    total: number | null;
+  }>;
+}
+
 export interface FinanceCollectedIncomeItem {
+  fiscal?: FinanceRentalFiscalSource;
   source_id: string;
   source_type: 'SALE' | 'RENTAL';
   label: string;
@@ -499,4 +515,92 @@ export interface FinanceResourceErrors {
   rentalReferences?: string | null;
   saleReferences?: string | null;
   modificationProjectReferences?: string | null;
+}
+
+export type FinanceReportType =
+  | 'SALES'
+  | 'RENTALS'
+  | 'MONTH_INCOME'
+  | 'RECORDED_EXPENSES'
+  | 'RECURRING_ESTIMATE'
+  | 'PAYROLL_ESTIMATE'
+  | 'MONTH_EXPENSES'
+  | 'MONTH_TOTAL'
+  | 'MONTH_BALANCE';
+
+export type FinanceReportExpenseCategory = 'ALL' | 'CONTAINER' | 'INVENTORY' | 'FREIGHT' | 'OTHER';
+
+export interface FinanceReportInclude {
+  detailRows: boolean;
+  categoryBreakdown: boolean;
+  partyNames: boolean;
+  paymentStatusAndOrigin: boolean;
+  traceabilityNotes: boolean;
+}
+
+export interface FinanceMonthlyReportRequest {
+  year: number;
+  month: number;
+  reportType: FinanceReportType;
+  expenseCategory?: FinanceReportExpenseCategory;
+  include: FinanceReportInclude;
+}
+
+export type FinanceReportSourceType =
+  | 'SALE'
+  | 'RENTAL'
+  | 'RECORDED_EXPENSE'
+  | 'RECURRING_ESTIMATE'
+  | 'PAYROLL_ESTIMATE';
+
+export type FinanceReportVatBasis = 'EXACT_FROM_SOURCE' | 'ESTIMATED_GROSS_16';
+
+export interface FinanceReportTotals {
+  costCents: number;
+  vatCents: number;
+  totalCents: number;
+}
+
+export interface FinanceReportAmount extends FinanceReportTotals {
+  sourceId: string;
+  label: string;
+  party?: string | null;
+  date?: string | null;
+  category?: string | null;
+  status?: string | null;
+  origin?: string | null;
+  sourceType: FinanceReportSourceType;
+  vatBasis: FinanceReportVatBasis;
+  isRoundingAdjustment?: boolean;
+}
+
+export type FinanceReportSectionKey = 'SALES' | 'RENTALS' | 'RECORDED_EXPENSES' | 'RECURRING' | 'PAYROLL';
+
+export interface FinanceReportSection {
+  key: FinanceReportSectionKey;
+  label: string;
+  kind: 'INCOME' | 'EXPENSE';
+  rows: FinanceReportAmount[];
+  totals: FinanceReportTotals;
+  categories: Array<{ label: string; totals: FinanceReportTotals }>;
+}
+
+export interface FinanceMonthlyReportDataset {
+  reportType: FinanceReportType;
+  expenseCategory: FinanceReportExpenseCategory;
+  include: FinanceReportInclude;
+  year: number;
+  month: number;
+  periodLabel: string;
+  title: string;
+  generatedAt: string;
+  currency: 'MXN';
+  taxRate: 0.16;
+  sections: FinanceReportSection[];
+  /** Solo para reportes de ingresos o de egresos; nunca mezcla ambos. */
+  scopeTotals?: FinanceReportTotals;
+  incomeTotals?: FinanceReportTotals;
+  expenseTotals?: FinanceReportTotals;
+  monthlyBalanceCents?: number;
+  notes: string[];
 }
