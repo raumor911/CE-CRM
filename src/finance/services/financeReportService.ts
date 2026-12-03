@@ -121,9 +121,17 @@ const rentalRows = (items: FinanceCollectedIncomeItem[], { partyNames }: Names, 
     const base = {
       sourceType: 'RENTAL' as const,
       party: partyNames ? item.label : null,
-      date: item.collected_at?.slice(0, 10) || null,
-      status: 'Activa en el periodo',
-      origin: 'Valor mensual de renta',
+      date: item.payment_due_date?.slice(0, 10) || item.collected_at?.slice(0, 10) || null,
+      status: item.concept === 'FIRST_PAYMENT'
+        ? 'Primer pago de renta'
+        : item.payment_status === 'confirmed'
+        ? 'Pago confirmado'
+        : item.payment_status === 'pending_confirmation'
+          ? 'Pendiente de confirmación'
+          : 'Activa en el periodo',
+      origin: item.concept === 'FIRST_PAYMENT'
+        ? 'Primer pago de renta'
+        : item.payment_period ? 'Seguimiento de pagos' : 'Valor mensual de renta',
     };
     const fiscal = item.fiscal;
     const lines = fiscal?.lines || [];

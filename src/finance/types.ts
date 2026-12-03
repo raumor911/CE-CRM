@@ -313,6 +313,11 @@ export interface FinanceCollectedIncomeItem {
   label: string;
   amount: number;
   collected_at: string;
+  payment_period?: string | null;
+  payment_due_date?: string | null;
+  payment_status?: 'pending_confirmation' | 'confirmed' | null;
+  rental_id?: string | null;
+  concept?: 'FIRST_PAYMENT';
   notes?: string;
 }
 

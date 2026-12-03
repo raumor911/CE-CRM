@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useRentals, RentalWithItems } from '../hooks/useRentals';
 import { useRentalPayments } from '../hooks/useRentalPayments';
 import { RentalActivity, RentalItem, RentalPayment } from '../types';
+import { summarizeRentalPayments } from '../lib/rentalPaymentTotals';
 import { RentalFormModal } from './modals/RentalFormModal';
 import { AddInventoryContainerModal } from './modals/AddInventoryContainerModal';
 import type { ExistingRentalCustomer } from '../types';
@@ -232,14 +233,11 @@ export const RentalsView: React.FC = () => {
   const { 
     activeCount, 
     expiring60DaysCount, 
-    totalMonthlyWithVAT,
     upcomingExpirations
   } = useMemo(() => {
     const today = startOfDay(new Date());
     let active = 0;
     let expiring60 = 0;
-    let totalVAT = 0;
-
     const expirations: UpcomingExpiration[] = [];
 
     rentals.forEach(rental => {
@@ -249,7 +247,6 @@ export const RentalsView: React.FC = () => {
         active++;
         
         const rentalTotal = rental.monthly_amount_total || rental.items?.reduce((sum, item) => sum + (Number(item.monthly_total) || 0), 0) || 0;
-        totalVAT += Number(rentalTotal);
 
         if (rental.contractual_end_date) {
           const endDate = parseLocalDate(rental.contractual_end_date);
@@ -280,7 +277,6 @@ export const RentalsView: React.FC = () => {
     return { 
       activeCount: active, 
       expiring60DaysCount: expiring60, 
-      totalMonthlyWithVAT: totalVAT,
       upcomingExpirations: expirations.slice(0, 5)
     };
   }, [rentals]);
@@ -297,18 +293,10 @@ export const RentalsView: React.FC = () => {
     });
   }, [payments, rentals]);
 
-  const { expected, confirmed, pending, progress } = useMemo(() => {
-    let exp = 0;
-    let conf = 0;
-    let pend = 0;
-    payments.forEach(p => {
-      exp += Number(p.expected_amount);
-      if (p.status === 'confirmed') conf += Number(p.expected_amount);
-      if (p.status === 'pending_confirmation') pend += Number(p.expected_amount);
-    });
-    const prog = exp > 0 ? (conf / exp) * 100 : 0;
-    return { expected: exp, confirmed: conf, pending: pend, progress: prog };
-  }, [payments]);
+  const { expected, confirmed, pending, progress } = useMemo(
+    () => summarizeRentalPayments(payments),
+    [payments],
+  );
 
   const filteredPayments = useMemo(() => {
     let sorted = [...paymentsWithDetails];
@@ -598,7 +586,7 @@ export const RentalsView: React.FC = () => {
             icon={payments.filter(p => p.status === 'pending_confirmation').length > 0 ? <CreditCard className="w-4 h-4 text-amber-600" /> : <CheckCircle2 className="w-4 h-4 text-green-600" />} 
             color={payments.filter(p => p.status === 'pending_confirmation').length > 0 ? "amber" : "green"} 
           />
-          <KpiCard title="Valor mensual" value={formatCurrency(totalMonthlyWithVAT)} icon={<DollarSign className="w-4 h-4 text-green-600" />} color="green" />
+          <KpiCard title="Valor mensual" value={formatCurrency(expected)} icon={<DollarSign className="w-4 h-4 text-green-600" />} color="green" />
         </div>
 
         {/* Main Grid */}

@@ -81,7 +81,7 @@ test('balance anual: bloquea años futuros o no válidos sin consultar', async (
   assert.equal(queried.length, 0);
 });
 
-test('balance anual: consulta rentas mes por mes y suma una renta activa en cada mes', async () => {
+test('balance anual: consulta rentas mes por mes y suma el valor devuelto por el adaptador', async () => {
   const { service, rentalRanges } = buildService({ now: new Date(2026, 2, 15), rentals: { 1: 5000, 2: 5000, 3: 5000 } });
   const annual = await service.getAnnualFinancialSummary(2026);
   assert.deepEqual(rentalRanges, ['2026-01-01:2026-01-31', '2026-02-01:2026-02-28', '2026-03-01:2026-03-31']);
@@ -155,24 +155,40 @@ test('balance anual: un error en cualquier mes o un importe inválido rechaza el
 });
 
 // Ejecuta los adaptadores reales sobre un Supabase simulado en memoria.
-test('balance anual: adaptadores reales cuentan la venta en su mes contractual y la renta cada mes activo', async t => {
+test('balance anual: ventas usan fecha contractual y rentas el importe del seguimiento de pagos por periodo', async t => {
   const leads = [
-    { id: 'a', lead_name: 'A', contract_signed_at: '2025-03-15T12:00:00', monto_anticipo_real: 300, budget: 1000 },
-    { id: 'b', lead_name: 'B', contract_signed_at: '2025-05-31T23:00:00', monto_anticipo_real: 0, budget: 700 },
+    { id: 'a', lead_name: 'A', payment_confirmed: true, contract_signed_at: '2025-03-15T12:00:00', monto_anticipo_real: 300, budget: 1000 },
+    { id: 'b', lead_name: 'B', payment_confirmed: true, contract_signed_at: '2025-05-31T23:00:00', monto_anticipo_real: 0, budget: 700 },
   ];
   const rentals = [
-    { id: 'r', customer_name: 'C', start_date: '2025-10-20', status: 'active', monthly_amount_total: 100 },
-    { id: 's', customer_name: 'D', start_date: '2025-01-10', effective_end_date: '2025-02-05', status: 'closed', monthly_amount_total: 10 },
+    { id: 'r', customer_name: 'C', start_date: '2025-10-20', status: 'active', monthly_amount_total: 999 },
+    { id: 's', customer_name: 'D', start_date: '2025-01-10', effective_end_date: '2025-02-05', status: 'closed', monthly_amount_total: 999 },
+  ];
+  const rentalPayments = [
+    { id: 'jan-s', rental_id: 's', payment_period: '2025-01-01', payment_due_date: '2025-01-10', expected_amount: 10, status: 'confirmed' },
+    { id: 'feb-s', rental_id: 's', payment_period: '2025-02-01', payment_due_date: '2025-02-10', expected_amount: 10, status: 'pending_confirmation' },
+    { id: 'oct-r', rental_id: 'r', payment_period: '2025-10-01', payment_due_date: '2025-10-20', expected_amount: 100, status: 'confirmed' },
+    { id: 'nov-r', rental_id: 'r', payment_period: '2025-11-01', payment_due_date: '2025-11-20', expected_amount: 100, status: 'pending_confirmation' },
+    { id: 'dec-r', rental_id: 'r', payment_period: '2025-12-01', payment_due_date: '2025-12-20', expected_amount: 100, status: 'confirmed' },
   ];
   t.mock.method(supabase, 'from', (table: string) => {
     let from = '';
     let to = '\uffff';
+    let period = '';
+    let ids: string[] = [];
     const query: any = {
-      select: () => query, eq: () => query, not: () => query, order: () => query,
+      select: () => query,
+      eq: (column: string, value: string) => { if (column === 'payment_period') period = value; return query; },
+      in: (_: string, values: string[]) => { ids = values; return query; },
+      not: () => query, order: () => query,
       gte: (_: string, value: string) => { from = value; return query; },
       lte: (_: string, value: string) => { to = value; return query; },
       then: (resolve: (value: unknown) => void) => resolve({
-        data: table === 'rentals' ? rentals : leads.filter(l => l.contract_signed_at >= from && l.contract_signed_at <= to),
+        data: table === 'rental_payments'
+          ? rentalPayments.filter(payment => payment.payment_period === period)
+          : table === 'rentals'
+            ? rentals.filter(rental => ids.length ? ids.includes(rental.id) : rental.start_date >= from && rental.start_date <= to)
+            : leads.filter(l => l.contract_signed_at >= from && l.contract_signed_at <= to),
         error: null,
       }),
     };
