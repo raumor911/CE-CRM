@@ -47,9 +47,11 @@ interface LeadDetailModalProps {
   onUpdate: (id: string, updates: Partial<Lead>) => Promise<any>;
   /** Abre la asignación de inventario de un cierre ya hecho; true si se guardó. */
   onRegularize: () => Promise<boolean>;
+  /** Relee el lead cuando una cotización enviada cambió su presupuesto. */
+  onLeadBudgetStale?: (leadId: string) => unknown;
 }
 
-export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose, onUpdate, onRegularize }) => {
+export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose, onUpdate, onRegularize, onLeadBudgetStale }) => {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'timeline' | 'notes' | 'documents' | 'quotes'>('timeline');
   const [newNote, setNewNote] = useState('');
@@ -888,7 +890,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: -20 }}
                   >
-                    <QuotesPanel lead={lead} />
+                    <QuotesPanel lead={lead} onLeadBudgetStale={onLeadBudgetStale} />
                   </motion.div>
                 )}
 

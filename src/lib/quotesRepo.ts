@@ -1,6 +1,7 @@
+import { budgetActivityText } from './quoteBudget';
 import { supabase } from './supabase';
 import type {
-  ContainerPrice, CreateQuoteInput, ExchangeRate, FolioSeries, Quote, QuoteStatus, QuoteType, ServicePrice,
+  ContainerPrice, CreateQuoteInput, ExchangeRate, FolioSeries, Quote, QuoteStatus, QuoteTransitionResult, QuoteType, ServicePrice,
 } from '../types';
 
 export type ContainerPriceInput = Omit<ContainerPrice, 'id' | 'updated_at' | 'updated_by'> & { id?: string };
@@ -15,7 +16,8 @@ export interface QuotesRepo {
   /** Histórico de todas las cotizaciones, de la más reciente a la más antigua. */
   listAllQuotes(limit?: number): Promise<Quote[]>;
   createQuote(input: CreateQuoteInput): Promise<Quote>;
-  transitionQuote(id: string, expectedUpdatedAt: string, to: QuoteStatus): Promise<Quote>;
+  /** Cambia el estado. Al pasar a 'sent' el servidor puede completar el presupuesto del lead y lo informa. */
+  transitionQuote(id: string, expectedUpdatedAt: string, to: QuoteStatus): Promise<QuoteTransitionResult>;
   /** Corrige una cotización (borrador o enviada) conservando su folio. Falla si alguien la cambió antes. */
   updateQuote(id: string, expectedUpdatedAt: string, input: CreateQuoteInput): Promise<Quote>;
 
@@ -97,14 +99,27 @@ export const supabaseQuotesRepo: QuotesRepo = {
   },
 
   async transitionQuote(id, expectedUpdatedAt, to) {
-    const { error } = await supabase.rpc('transition_quote', {
+    // No se manda ningún importe: el servidor toma el total guardado de la cotización.
+    const { data, error } = await supabase.rpc('transition_quote_with_budget', {
       p_id: id, p_expected_updated_at: expectedUpdatedAt, p_to_status: to,
     });
+    if (error?.code === 'PGRST202') throw new Error('Falta aplicar la migración de captura de presupuesto en Supabase (ver docs/cotizaciones.md).');
     if (error) throw error;
-    const updated = await fetchQuote(id);
-    const what = STATUS_ACTIVITY[to];
-    if (what) await logLeadActivity(updated.lead_id, `Cotización ${updated.folio} ${what}.`);
-    return updated;
+    const result = data as QuoteTransitionResult | null;
+    if (result?.quote_id !== id || !result.budget_capture) throw new Error('Supabase no confirmó el cambio de estado. Recarga para revisarlo.');
+
+    // El cambio ya está confirmado: de aquí en adelante nada puede presentarlo como fallido.
+    try {
+      const updated = await fetchQuote(id);
+      const what = STATUS_ACTIVITY[to];
+      if (what) await logLeadActivity(updated.lead_id, `Cotización ${updated.folio} ${what}.`);
+      if (result.budget_capture.state === 'captured') {
+        await logLeadActivity(updated.lead_id, budgetActivityText(updated.folio, Number(result.budget_capture.amount)));
+      }
+    } catch {
+      console.warn('La cotización cambió de estado, pero no se pudo registrar la actividad en el lead.');
+    }
+    return result;
   },
 
   async listContainerPrices() {

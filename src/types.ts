@@ -249,6 +249,26 @@ export interface ExistingRentalCustomer {
 export type QuoteType = 'sale' | 'rental';
 /** "Vencida" no es un estado guardado: se deriva de `valid_until` (ver quoteMath.isQuoteExpired). */
 export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'rejected' | 'cancelled';
+
+export type BudgetCaptureState = 'captured' | 'preserved_existing' | 'zero_quote_total' | 'not_applicable';
+
+/** Qué pasó con el presupuesto del lead al cambiar el estado de una cotización. Lo decide el servidor. */
+export interface QuoteBudgetCapture {
+  state: BudgetCaptureState;
+  /** Importe copiado; solo cuando `state` es 'captured'. */
+  amount: number | null;
+  /** Presupuesto del lead después del cambio, si la sesión puede verlo. */
+  budget: number | null;
+  currency: 'MXN';
+  source: 'total' | 'total_with_deposit' | null;
+}
+
+export interface QuoteTransitionResult {
+  quote_id: string;
+  from_status: QuoteStatus;
+  to_status: QuoteStatus;
+  budget_capture: QuoteBudgetCapture;
+}
 export type QuoteLineKind = 'container' | 'delivery' | 'loading' | 'unloading' | 'other';
 export type PriceCurrency = 'USD' | 'MXN';
 

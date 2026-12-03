@@ -1,7 +1,7 @@
 import { addDaysIso, calculateTotals, canEdit, canTransition, formatFolio, todayIso } from './quoteMath';
 import type { QuotesRepo } from './quotesRepo';
 import type {
-  ContainerPrice, CreateQuoteInput, ExchangeRate, FolioSeries, Quote, QuoteItem, QuoteType, ServicePrice,
+  ContainerPrice, CreateQuoteInput, ExchangeRate, FolioSeries, Quote, QuoteBudgetCapture, QuoteItem, QuoteType, ServicePrice,
 } from '../types';
 
 let seq = 0;
@@ -9,8 +9,32 @@ let seq = 0;
 const uid = (p: string) => `${p}-n${++seq}`;
 const nowIso = () => new Date().toISOString();
 
+export interface MemoryQuotesRepo extends QuotesRepo {
+  /** Presupuesto sintético del lead; en producción vive en leads.budget. */
+  getLeadBudget(leadId: string): number;
+}
+
 /** Repositorio con datos SINTÉTICOS para la vista previa de desarrollo. No toca Supabase. */
-export function createMemoryQuotesRepo(): QuotesRepo {
+export function createMemoryQuotesRepo(initialBudgets: Record<string, number> = {}): MemoryQuotesRepo {
+  const budgets = new Map<string, number>(Object.entries(initialBudgets));
+  const budgetOf = (leadId: string) => budgets.get(leadId) ?? 0;
+
+  /** Imita la regla del servidor solo para la vista previa y sus pruebas. */
+  const capture = (q: Quote, sending: boolean): QuoteBudgetCapture => {
+    const withDeposit = q.quote_type === 'rental' && q.total_with_deposit !== null;
+    const amount = withDeposit ? q.total_with_deposit! : q.total;
+    let state: QuoteBudgetCapture['state'] = 'not_applicable';
+    if (sending) {
+      state = amount <= 0 ? 'zero_quote_total' : budgetOf(q.lead_id) > 0 ? 'preserved_existing' : 'captured';
+    }
+    if (state === 'captured') budgets.set(q.lead_id, amount);
+    const captured = state === 'captured';
+    return {
+      state, amount: captured ? amount : null, budget: budgetOf(q.lead_id), currency: 'MXN',
+      source: captured ? (withDeposit ? 'total_with_deposit' : 'total') : null,
+    };
+  };
+
   const containers: ContainerPrice[] = [
     {
       id: 'cp-1', name: '20 DC usado', mode: 'sale', product_type: '20 DC', condition: 'Usado', price: 2500, currency: 'USD',
@@ -118,12 +142,15 @@ export function createMemoryQuotesRepo(): QuotesRepo {
       if (!q) throw new Error('Cotización no encontrada.');
       if (q.updated_at !== expected) throw new Error('La cotización cambió mientras la editabas. Recarga e intenta de nuevo.');
       if (!canTransition(q.status, to)) throw new Error(`No se puede pasar de ${q.status} a ${to}.`);
+      const from = q.status;
+      const budget_capture = capture(q, from === 'draft' && to === 'sent');
       q.status = to; q.updated_at = nowIso();
       if (to === 'sent') q.sent_at = q.updated_at;
       if (to === 'accepted') q.accepted_at = q.updated_at;
       if (to === 'rejected') q.rejected_at = q.updated_at;
-      return delay(q);
+      return delay({ quote_id: q.id, from_status: from, to_status: to, budget_capture });
     },
+    getLeadBudget: budgetOf,
     listContainerPrices: async () => delay(containers),
     saveContainerPrice: async input => {
       const row: ContainerPrice = { ...input, id: input.id ?? uid('cp'), updated_at: nowIso(), updated_by: null };
