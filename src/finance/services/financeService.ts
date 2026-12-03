@@ -11,6 +11,9 @@ import { rentalIncomeAdapter, RentalIncomeAdapter } from '../adapters/rentalInco
 import { salesIncomeAdapter, SalesIncomeAdapter } from '../adapters/salesIncomeAdapter';
 import {
   FinanceAllocationEntityType,
+  FinanceAnnualAmounts,
+  FinanceAnnualMonthRow,
+  FinanceAnnualSummary,
   FinanceExpense,
   FinanceExpenseAttachmentDraft,
   FinanceExpenseDraft,
@@ -32,7 +35,15 @@ type FinanceServiceDeps = {
   repository?: FinanceRepository;
   salesAdapter?: SalesIncomeAdapter;
   rentalAdapter?: RentalIncomeAdapter;
+  now?: () => Date;
 };
+
+export const FIRST_ANNUAL_SUMMARY_YEAR = 2000;
+export const ANNUAL_PROJECTION_NOTE =
+  'Recurrentes y nómina son proyecciones, no necesariamente pagos reales: cada mes suma los perfiles activos hoy (también en meses anteriores a su alta) y el importe recurrente no aplica la frecuencia del perfil.';
+const ANNUAL_MONTH_CONCURRENCY = 3;
+
+const toCents = (amount: number) => Math.round(amount * 100);
 
 type AuditMeta = {
   userId?: string | null;
@@ -150,6 +161,7 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
   const repository = deps.repository || financeRepository;
   const salesAdapter = deps.salesAdapter || salesIncomeAdapter;
   const rentalAdapter = deps.rentalAdapter || rentalIncomeAdapter;
+  const now = deps.now || (() => new Date());
 
   const createEvent = async (
     eventType: string,
@@ -1403,12 +1415,111 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
       logisticsCost,
       taxCost,
       extraordinaryCost,
+      recordedExpensesTotal: capturedExpensesTotal,
+      recurringExpenseEstimate: pendingRecurring,
+      payrollEstimate: pendingPayroll,
       totalExpenses,
       netCashFlow,
       closingBalance,
       incomeToOperatingRatio: operatingCost > 0 ? Number((totalIncome / operatingCost).toFixed(2)) : null,
       pendingObligations,
       dataGapNotes: [...salesIncome.dataGapNotes, ...rentalIncome.dataGapNotes],
+    };
+  };
+
+  // Solo lectura: reutiliza el resumen mensual y nunca crea, cierra ni paga periodos.
+  const getAnnualFinancialSummary = async (year: number): Promise<FinanceAnnualSummary> => {
+    const today = now();
+    const currentYear = today.getFullYear();
+    if (!Number.isInteger(year) || year < FIRST_ANNUAL_SUMMARY_YEAR) {
+      throw new Error('El año del balance anual no es valido.');
+    }
+    if (year > currentYear) {
+      throw new Error('No se permite consultar el balance de un año futuro.');
+    }
+
+    const isYearToDate = year === currentYear;
+    const throughMonth = isYearToDate ? today.getMonth() + 1 : 12;
+    const monthNumbers = Array.from({ length: throughMonth }, (_, index) => index + 1);
+
+    // Un mes por consulta: una renta activa debe contar en cada mes. Cualquier error rechaza todo el año.
+    const summaries: FinanceMonthlySummary[] = [];
+    for (let index = 0; index < monthNumbers.length; index += ANNUAL_MONTH_CONCURRENCY) {
+      summaries.push(
+        ...(await Promise.all(
+          monthNumbers
+            .slice(index, index + ANNUAL_MONTH_CONCURRENCY)
+            .map(month => getMonthlyFinancialSummary(year, month))
+        ))
+      );
+    }
+
+    const monthsInCents = summaries.map(summary => {
+      const salesIncome = toCents(summary.salesCollected);
+      const rentalIncome = toCents(summary.rentalCollected);
+      const recordedExpensesTotal = toCents(summary.recordedExpensesTotal);
+      const recurringExpenseEstimate = toCents(summary.recurringExpenseEstimate);
+      const payrollEstimate = toCents(summary.payrollEstimate);
+      const cents: FinanceAnnualAmounts = {
+        salesIncome,
+        rentalIncome,
+        totalIncome: salesIncome + rentalIncome,
+        recordedExpensesTotal,
+        recurringExpenseEstimate,
+        payrollEstimate,
+        totalExpenses: recordedExpensesTotal + recurringExpenseEstimate + payrollEstimate,
+      };
+
+      // El redondeo por componente admite hasta 2 centavos frente al total mensual sin redondear.
+      const matchesMonthly =
+        Math.abs(cents.totalIncome - toCents(summary.totalIncome)) <= 2 &&
+        Math.abs(cents.totalExpenses - toCents(summary.totalExpenses)) <= 2;
+      if (!matchesMonthly) {
+        throw new Error(`Los componentes de ${summary.period.label} no cuadran con el resumen mensual.`);
+      }
+
+      return { summary, cents };
+    });
+
+    const toAmounts = (cents: FinanceAnnualAmounts): FinanceAnnualAmounts => ({
+      salesIncome: cents.salesIncome / 100,
+      rentalIncome: cents.rentalIncome / 100,
+      totalIncome: cents.totalIncome / 100,
+      recordedExpensesTotal: cents.recordedExpensesTotal / 100,
+      recurringExpenseEstimate: cents.recurringExpenseEstimate / 100,
+      payrollEstimate: cents.payrollEstimate / 100,
+      totalExpenses: cents.totalExpenses / 100,
+    });
+    const sumCents = (key: keyof FinanceAnnualAmounts) => sumAmount(monthsInCents, item => item.cents[key]);
+    const totals: FinanceAnnualAmounts = {
+      salesIncome: sumCents('salesIncome'),
+      rentalIncome: sumCents('rentalIncome'),
+      totalIncome: sumCents('totalIncome'),
+      recordedExpensesTotal: sumCents('recordedExpensesTotal'),
+      recurringExpenseEstimate: sumCents('recurringExpenseEstimate'),
+      payrollEstimate: sumCents('payrollEstimate'),
+      totalExpenses: sumCents('totalExpenses'),
+    };
+
+    const months: FinanceAnnualMonthRow[] = monthsInCents.map(({ summary, cents }) => ({
+      year,
+      month: summary.period.month,
+      label: summary.period.label,
+      periodStatus: summary.period.status,
+      ...toAmounts(cents),
+      netBalance: (cents.totalIncome - cents.totalExpenses) / 100,
+    }));
+
+    return {
+      year,
+      startDate: summaries[0].period.startDate,
+      endDate: summaries[summaries.length - 1].period.endDate,
+      throughMonth,
+      isYearToDate,
+      ...toAmounts(totals),
+      finalBalance: (totals.totalIncome - totals.totalExpenses) / 100,
+      months,
+      dataGapNotes: [...new Set([...summaries.flatMap(summary => summary.dataGapNotes), ANNUAL_PROJECTION_NOTE])],
     };
   };
 
@@ -1501,6 +1612,7 @@ export const createFinanceService = (deps: FinanceServiceDeps = {}) => {
     deleteExpenseAttachment,
     getExpenseAttachmentSignedUrl,
     getMonthlyFinancialSummary,
+    getAnnualFinancialSummary,
     getInventoryCost,
     closeFinancialMonth,
     listExpenseCategories: () => repository.listExpenseCategories(),

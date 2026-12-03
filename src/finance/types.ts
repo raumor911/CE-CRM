@@ -330,11 +330,44 @@ export interface FinanceMonthlySummary {
   logisticsCost: number;
   taxCost: number;
   extraordinaryCost: number;
+  recordedExpensesTotal: number;
+  recurringExpenseEstimate: number;
+  payrollEstimate: number;
   totalExpenses: number;
   netCashFlow: number;
   closingBalance: number;
   incomeToOperatingRatio: number | null;
   pendingObligations: number;
+  dataGapNotes: string[];
+}
+
+export interface FinanceAnnualAmounts {
+  salesIncome: number;
+  rentalIncome: number;
+  totalIncome: number;
+  recordedExpensesTotal: number;
+  recurringExpenseEstimate: number;
+  payrollEstimate: number;
+  totalExpenses: number;
+}
+
+export interface FinanceAnnualMonthRow extends FinanceAnnualAmounts {
+  year: number;
+  month: number;
+  label: string;
+  periodStatus: FinanceMonthStatus;
+  /** totalIncome - totalExpenses; nunca closingBalance */
+  netBalance: number;
+}
+
+export interface FinanceAnnualSummary extends FinanceAnnualAmounts {
+  year: number;
+  startDate: string;
+  endDate: string;
+  throughMonth: number;
+  isYearToDate: boolean;
+  finalBalance: number;
+  months: FinanceAnnualMonthRow[];
   dataGapNotes: string[];
 }
 
