@@ -679,7 +679,7 @@ export const RentalsView: React.FC = () => {
                 </div>
 
                 <div className="mt-4 flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-amber-800">Cartera anterior pendiente · no incluida en el mes</p>
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-amber-800">Cartera anterior pendiente desde dic 2026 · no incluida en el mes</p>
                   <p className="text-lg font-black text-amber-800">{formatCurrency(pastDueAmount)}</p>
                 </div>
 

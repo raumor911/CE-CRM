@@ -385,6 +385,26 @@ CREATE POLICY "Public Access" ON public.leads FOR ALL USING (true) WITH CHECK (t
     await admin.query(MIGRATION);
     assert.deepEqual([await exists(OLD), await exists(NEW)], [false, true]);
   });
+
+  await test('corte histórico: conserva las filas, impide crearlas o confirmarlas y es reversible', async () => {
+    const { rentalId } = await pending();
+    const insert = (c, period) => c.query(`INSERT INTO public.rental_payments (rental_id, payment_period, payment_due_date, expected_amount, status)
+      VALUES ($1,$2,$2,1160,'pending_confirmation') RETURNING id`, [rentalId, period]);
+    const old = (await insert(admin, '2022-12-01')).rows[0].id;
+    const before = await row(old);
+    const history = read('migrations/20261204010000_rental_tracking_start.sql');
+    await admin.query(history);
+    await admin.query(history);
+    assert.deepEqual(await row(old), before);
+    const confirm = () => user.query(`SELECT public.confirm_rental_payment($1,$2,1160,public.rental_business_today(),1160,'UNCLASSIFIED')`, [old, rentalId]);
+    await assert.rejects(confirm(), /anterior a diciembre de 2026/);
+    await assert.rejects(insert(user, '2026-11-01'), /inicia en diciembre de 2026/);
+    assert.equal((await row(old)).status, 'pending_confirmation');
+    await user.query(`UPDATE public.rental_payments SET status='cancelled' WHERE id=$1`, [old]);
+    await admin.query(read('audits/20261204_rental_history_audit.sql'));
+    await admin.query(read('rollbacks/20261204010000_revert_rental_tracking_start.sql'));
+    await insert(user, '2026-11-01');
+  });
 } finally {
   for (const c of clients) await c.end().catch(() => {});
   await server.stop();

@@ -29,31 +29,37 @@ const total = (rentals: PortfolioRental[]): RentalGroupTotal => ({
   amount: rentals.reduce((sum, rental) => sum + toCents(rentalMonthlyTotal(rental)), 0) / 100,
 });
 
-/** Cartera activa mensual: capacidad contratada según el estado guardado. No es ingreso ni cobranza. */
-export const activePortfolio = (rentals: PortfolioRental[], today: string) => {
+/** Rentas ya iniciadas antes del periodo cuya fecha de cobro cae después del fin contractual: no generan mensualidad. */
+const endsBeforeCharge = (rental: PortfolioRental, period: string) =>
+  rental.start_date.slice(0, 10) < period && !!rental.contractual_end_date &&
+  paymentDueDate(rental.start_date, period) > rental.contractual_end_date.slice(0, 10);
+
+/**
+ * Cartera activa mensual: rentas activas con contrato vigente a la fecha de cobro del periodo.
+ * Incluye las que inician en el periodo (su primer pago se registra aparte). No es ingreso ni cobranza.
+ */
+export const activePortfolio = (rentals: PortfolioRental[], today: string, period = `${today.slice(0, 7)}-01`) => {
   const active = rentals.filter(rental => rental.status === 'active');
   return {
-    ...total(active),
+    ...total(active.filter(r => !endsBeforeCharge(r, period))),
+    contracted: total(active),
+    excludedByEnd: total(active.filter(r => endsBeforeCharge(r, period))),
     pendingDecision: total(active.filter(r => !!r.contractual_end_date && r.contractual_end_date.slice(0, 10) < today)),
   };
 };
 
-/** Puente entre la cartera contratada y el seguimiento de pagos del periodo. No fuerza que coincidan. */
+/** Puente entre los contratos activos, la cartera y el seguimiento de pagos del periodo. */
 export const buildRentalBridge = (
   rentals: PortfolioRental[],
   payments: readonly RentalPaymentSummaryInput[],
   period: string,
   today: string,
 ) => {
-  const active = rentals.filter(rental => rental.status === 'active');
   const periodEnd = monthEndDate(period);
-  const byStart = active.filter(r => r.start_date.slice(0, 10) >= period);
-  const byEnd = active.filter(r => r.start_date.slice(0, 10) < period && !!r.contractual_end_date &&
-    paymentDueDate(r.start_date, period) > r.contractual_end_date.slice(0, 10));
-  const portfolio = activePortfolio(rentals, today);
+  const byStart = rentals.filter(r => r.status === 'active' && r.start_date.slice(0, 10) >= period);
+  const portfolio = activePortfolio(rentals, today, period);
   const excludedByStart = total(byStart);
-  const excludedByEnd = total(byEnd);
-  const theoretical = (toCents(portfolio.amount) - toCents(excludedByStart.amount) - toCents(excludedByEnd.amount)) / 100;
+  const theoretical = (toCents(portfolio.amount) - toCents(excludedByStart.amount)) / 100;
   const ledger = summarizeRentalPayments(payments);
 
   return {
@@ -61,7 +67,7 @@ export const buildRentalBridge = (
     excludedByStart,
     startingInPeriod: total(byStart.filter(r => r.start_date.slice(0, 10) <= periodEnd)),
     futureStart: total(byStart.filter(r => r.start_date.slice(0, 10) > periodEnd)),
-    excludedByEnd,
+    excludedByEnd: portfolio.excludedByEnd,
     theoretical,
     ledger,
     difference: (toCents(ledger.expected) - toCents(theoretical)) / 100,

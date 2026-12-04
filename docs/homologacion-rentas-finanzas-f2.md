@@ -86,3 +86,11 @@ repositorio se simulan: la prueba no demuestra compatibilidad con el esquema rea
 - "Exacto" depende de que la persona transcriba bien el comprobante; el sistema no lo lee.
 - Índices de `paid_at` / `confirmed_at`: no se crearon sin medir el plan en producción (consulta 6c).
 - "Ver detalle" de un pago confirmado no abre ninguna ventana (ya ocurría antes de esta fase).
+
+## Ajuste del 4 de diciembre de 2026: cartera y corte histórico
+
+- **Cartera activa mensual:** rentas activas, sin las iniciadas antes del mes cuya fecha de cobro cae después del fin contractual. Conserva las que inician en el mes; esa es la diferencia esperada frente al seguimiento. Sustituye la definición anterior (todas las activas).
+- **Inicio del seguimiento:** diciembre de 2026. Los periodos anteriores se consideran cobrados fuera del CRM. Sus filas se conservan sin cambios, no se listan como atrasados y no se generan.
+- **Base de datos:** `20261204010000_rental_tracking_start.sql` impide, con sesión, crear o confirmar periodos anteriores. El editor SQL sigue disponible para conciliación administrativa.
+- **Finanzas:** no cambia. Lo ya confirmado sigue contando; `20261204_rental_history_audit.sql` lista los históricos confirmados desde el 4 de diciembre.
+- La vista previa del servidor (`preview_rental_backfill`) aún describe meses anteriores si se llama directamente; el alta los rechaza.

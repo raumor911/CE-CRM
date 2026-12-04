@@ -3,13 +3,14 @@ import { supabase } from '../lib/supabase';
 import { RentalPayment, RentalActivity } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { fetchAll } from '../lib/fetchAll';
+import { fetchPastDue } from '../lib/rentalHistory';
 import { sortPastDue, type Settlement } from '../lib/rentalSettlement';
 import { useCurrentBillingPeriod } from './useCurrentBillingPeriod';
 
 export const useRentalPayments = () => {
   const { user } = useAuth();
   const [payments, setPayments] = useState<RentalPayment[]>([]);
-  /** Pendientes de periodos anteriores: cartera aparte, nunca parte del mes actual. */
+  /** Pendientes de periodos anteriores desde RENTAL_TRACKING_START: cartera aparte, nunca parte del mes actual. */
   const [pastDue, setPastDue] = useState<RentalPayment[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,9 +43,7 @@ export const useRentalPayments = () => {
       const [current, past] = await Promise.all([
         fetchAll<RentalPayment>(() => supabase.from('rental_payments').select('*')
           .eq('payment_period', period).order('id')),
-        fetchAll<RentalPayment>(() => supabase.from('rental_payments').select('*')
-          .eq('status', 'pending_confirmation').lt('payment_period', period)
-          .order('payment_period').order('payment_due_date').order('rental_id').order('id')),
+        fetchPastDue(period),
       ]);
       setPayments(current);
       setPastDue(sortPastDue(past));
