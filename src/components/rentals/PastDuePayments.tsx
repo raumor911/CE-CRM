@@ -19,7 +19,7 @@ const button = 'text-[10px] font-bold px-3 py-1.5 rounded-lg transition-all acti
 
 export const PastDuePayments: React.FC<Props> = ({ rows, followUps, today, onSelect, onValidate, onFollowUp, onWhatsApp }) => {
   if (rows.length === 0) {
-    return <p className="p-10 text-center text-zinc-500 text-xs italic">No hay pendientes de periodos anteriores.</p>;
+    return <p className="p-10 text-center text-zinc-500 text-xs italic">No hay pendientes de periodos anteriores. El seguimiento inicia en diciembre de 2026.</p>;
   }
   return (
     <ul className="divide-y divide-zinc-100 max-h-[460px] overflow-y-auto custom-scrollbar">

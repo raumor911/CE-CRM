@@ -3,6 +3,7 @@ import { businessPeriod } from '../../lib/businessTime';
 import {
   buildBackfillPeriods, createBackfill, initialChoice, previewBackfill, type BackfillChoice, type BackfillPeriod, type BackfillPreview,
 } from '../../lib/rentalBackfill';
+import { backfillRange } from '../../lib/rentalHistory';
 import { formatCurrency, formatLocalDate } from '../../lib/utils';
 
 interface Props {
@@ -24,14 +25,9 @@ export const EXCLUSION_LABELS: Record<NonNullable<BackfillPeriod['excluded_reaso
 };
 export const SOURCE_LABELS = { rental_activities: 'Historial de la renta', current_price: 'Precio contractual de hoy (sugerencia)' } as const;
 
-const previousMonth = (period: string) => {
-  const [year, month] = period.split('-').map(Number);
-  return new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
-};
-
 export const RentalBackfillModal: React.FC<Props> = ({ rental, onClose, onCreated }) => {
-  const last = previousMonth(businessPeriod());
-  const [from, setFrom] = useState(rental.start_date.slice(0, 7));
+  const { min, last, available } = backfillRange(rental.start_date, businessPeriod());
+  const [from, setFrom] = useState(min);
   const [to, setTo] = useState(last);
   const [preview, setPreview] = useState<BackfillPreview | null>(null);
   const [choices, setChoices] = useState<Record<string, BackfillChoice>>({});
@@ -53,6 +49,7 @@ export const RentalBackfillModal: React.FC<Props> = ({ rental, onClose, onCreate
   const review = () => run(async () => {
     setPreview(null);
     if (!from || !to) throw new Error('Indica el rango de periodos.');
+    if (from < min) throw new Error(`El rango no puede iniciar antes de ${min}.`);
     const result = await previewBackfill(rental.id, `${from}-01`, `${to}-01`);
     setPreview(result);
     setChoices(Object.fromEntries(result.periods.filter(p => p.eligible).map(p => [p.payment_period, initialChoice(p)])));
@@ -83,11 +80,16 @@ export const RentalBackfillModal: React.FC<Props> = ({ rental, onClose, onCreate
           <h3 className="text-lg font-bold">Revisar/generar periodos anteriores</h3>
           <p className="text-xs text-gray-600">{rental.customer_name}. Las cuotas se crean como pendientes; no se confirman ni cuentan en Finanzas.</p>
         </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="text-xs font-medium text-gray-700">Desde<input type="month" className={`${field} block mt-1`} max={last} value={from} onChange={e => { setFrom(e.target.value); setPreview(null); }} /></label>
-          <label className="text-xs font-medium text-gray-700">Hasta<input type="month" className={`${field} block mt-1`} max={last} value={to} onChange={e => { setTo(e.target.value); setPreview(null); }} /></label>
+        {!available && (
+          <p className="text-xs text-gray-700 bg-zinc-50 border border-zinc-200 rounded-lg p-3">
+            No hay periodos anteriores por revisar. El seguimiento inicia en diciembre de 2026: lo anterior ya se cobró y no se genera.
+          </p>
+        )}
+        {available && <div className="flex flex-wrap items-end gap-3">
+          <label className="text-xs font-medium text-gray-700">Desde<input type="month" className={`${field} block mt-1`} min={min} max={last} value={from} onChange={e => { setFrom(e.target.value); setPreview(null); }} /></label>
+          <label className="text-xs font-medium text-gray-700">Hasta<input type="month" className={`${field} block mt-1`} min={min} max={last} value={to} onChange={e => { setTo(e.target.value); setPreview(null); }} /></label>
           <button type="button" onClick={review} disabled={busy} className="px-4 py-2 text-sm font-bold rounded-lg bg-zinc-900 text-white disabled:opacity-50">Ver vista previa</button>
-        </div>
+        </div>}
         {preview && (
           <ul className="flex-1 min-h-0 overflow-y-auto divide-y divide-zinc-100 border border-zinc-200 rounded-lg">
             {preview.periods.map(period => {

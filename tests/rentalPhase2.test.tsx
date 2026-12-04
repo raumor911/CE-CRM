@@ -15,6 +15,7 @@ import { createFinanceReportService, UNCLASSIFIED_VAT_NOTE } from '../src/financ
 import { createFinanceService } from '../src/finance/services/financeService';
 import { buildCloseRequest, validateCloseDraft, type CloseDraft } from '../src/lib/closeOpportunity';
 import { fetchAll } from '../src/lib/fetchAll';
+import { backfillRange, fetchPastDue, RENTAL_TRACKING_START } from '../src/lib/rentalHistory';
 import { buildBackfillPeriods, initialChoice, type BackfillPeriod, type BackfillPreview } from '../src/lib/rentalBackfill';
 import { daysPastDue, estimateSplit, initialSettlement, pendingTotal, sortPastDue, validateSettlement } from '../src/lib/rentalSettlement';
 import { mockDb } from './helpers/mockDb';
@@ -202,4 +203,16 @@ test('interfaz: formulario de pago, lista de atrasados y vista previa', () => {
   assert.match(list, /Sin seguimiento registrado/);
   const backfill = renderToStaticMarkup(<RentalBackfillModal rental={{ id: 'r1', customer_name: 'Obra Uno', start_date: '2026-05-10' }} onClose={() => {}} onCreated={() => {}} />);
   assert.match(backfill, /no se confirman ni cuentan en Finanzas/);
+});
+
+test('corte histórico: antes de diciembre 2026 no se lista ni se puede revisar', async t => {
+  const pendingRow = (id: string, payment_period: string) =>
+    ({ id, rental_id: 'r1', payment_period, payment_due_date: payment_period, status: 'pending_confirmation', expected_amount: 100 });
+  mockDb(t, { rental_payments: [pendingRow('old', '2022-12-01'), pendingRow('nov', '2026-11-01'), pendingRow('dec', '2026-12-01'), pendingRow('jan', '2027-01-01')] });
+  assert.equal(RENTAL_TRACKING_START, '2026-12-01');
+  assert.deepEqual(await fetchPastDue('2026-12-01'), []);
+  assert.deepEqual((await fetchPastDue('2027-01-01')).map(row => row.id), ['dec']);
+  assert.equal(backfillRange('2022-05-10', '2026-12-01').available, false);
+  assert.deepEqual(backfillRange('2022-05-10', '2027-01-01'), { min: '2026-12', last: '2026-12', available: true });
+  assert.equal(backfillRange('2027-02-10', '2027-04-01').min, '2027-02');
 });

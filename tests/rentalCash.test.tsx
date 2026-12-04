@@ -145,7 +145,7 @@ test('balance anual y reporte: usan el mismo efectivo confirmado, con fecha loca
     [['2025-11-30', 'Pago confirmado', 'Seguimiento de pagos · periodo 2025-11 · ref nov · heredado: importe esperado como proxy', 'ESTIMATED_GROSS_16', 23200]]);
 });
 
-test('cartera y puente: exclusiones sin solaparse, vencidas activas en cartera y cancelados fuera', () => {
+test('cartera y puente: sin cobro por fin contractual fuera de cartera, inicio del mes dentro y cancelados fuera', () => {
   assert.equal(paymentDueDate('2026-01-31', '2026-02-01'), '2026-02-28');
   const rentals = [
     rental('vigente'),
@@ -156,7 +156,11 @@ test('cartera y puente: exclusiones sin solaparse, vencidas activas en cartera y
     rental('heredada', { monthly_amount_total: null, items: [{ monthly_total: 7 }] }),
     rental('cerrada', { status: 'completed', monthly_amount_total: 100000 }),
   ];
-  assert.deepEqual(activePortfolio(rentals as any, '2026-12-03'), { count: 6, amount: 1282, pendingDecision: { count: 2, amount: 240 } });
+  assert.deepEqual(activePortfolio(rentals as any, '2026-12-03'), {
+    count: 4, amount: 1052, contracted: { count: 6, amount: 1282 }, excludedByEnd: { count: 2, amount: 230 }, pendingDecision: { count: 2, amount: 240 },
+  });
+  // Vencida hoy pero con cobro anterior a su fin: conserva la mensualidad del mes.
+  assert.equal(activePortfolio([rental('cobra-y-vence', { start_date: '2026-05-01', contractual_end_date: '2026-12-02' })] as any, '2026-12-03').amount, 1000);
   const payments = [
     { expected_amount: 1000, status: 'confirmed' },
     { expected_amount: 7, status: 'pending_confirmation' },

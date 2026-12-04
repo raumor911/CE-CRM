@@ -22,9 +22,10 @@ export const RentalBridgePanel: React.FC<Props> = ({ bridge, initialPayments }) 
   <section aria-label="Conciliación de cartera y seguimiento" className="bg-white border border-zinc-200 rounded-2xl shadow-sm p-4 text-xs">
     <h2 className="text-sm font-black text-zinc-900 uppercase tracking-tight mb-2">De la cartera al seguimiento del mes</h2>
     <div className="divide-y divide-zinc-100">
-      <Line label="Cartera activa mensual" detail={`${bridge.portfolio.count} contratos activos · no es dinero cobrado`} value={formatCurrency(bridge.portfolio.amount)} strong />
-      <Line label="Sin mensualidad por inicio" detail={`${bridge.startingInPeriod.count} inician este mes · ${bridge.futureStart.count} inician después`} value={`− ${formatCurrency(bridge.excludedByStart.amount)}`} />
+      <Line label="Contratos en estado activo" detail={`${bridge.portfolio.contracted.count} contratos`} value={formatCurrency(bridge.portfolio.contracted.amount)} />
       <Line label="Sin mensualidad por fin contractual" detail={`${bridge.excludedByEnd.count} con fecha de pago posterior al vencimiento`} value={`− ${formatCurrency(bridge.excludedByEnd.amount)}`} />
+      <Line label="Cartera activa mensual" detail={`${bridge.portfolio.count} contratos · no es dinero cobrado`} value={formatCurrency(bridge.portfolio.amount)} strong />
+      <Line label="Sin mensualidad por inicio" detail={`${bridge.startingInPeriod.count} inician este mes · ${bridge.futureStart.count} inician después`} value={`− ${formatCurrency(bridge.excludedByStart.amount)}`} />
       <Line label="Cartera teórica recurrente" value={formatCurrency(bridge.theoretical)} strong />
       <Line label="Seguimiento de pagos del mes" detail="Pendiente + confirmado" value={formatCurrency(bridge.ledger.expected)} strong />
       <Line label="Diferencia (seguimiento − teórica)" detail="Si no es cero, revisar precios, filas faltantes o confirmados con importe anterior" value={formatCurrency(bridge.difference)} />
@@ -33,7 +34,7 @@ export const RentalBridgePanel: React.FC<Props> = ({ bridge, initialPayments }) 
         detail="Fuera del seguimiento; pueden incluir depósito"
         value={initialPayments ? `${formatCurrency(initialPayments.amount)} (${initialPayments.count})` : 'No disponible'}
       />
-      <Line label="Activas con vencimiento pasado" detail="Siguen en cartera hasta renovar, finalizar o cancelar" value={`${formatCurrency(bridge.portfolio.pendingDecision.amount)} (${bridge.portfolio.pendingDecision.count})`} />
+      <Line label="Activas con vencimiento pasado" detail="Por renovar, finalizar o cancelar" value={`${formatCurrency(bridge.portfolio.pendingDecision.amount)} (${bridge.portfolio.pendingDecision.count})`} />
     </div>
   </section>
 );

@@ -469,7 +469,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ leads }) => {
     { 
       label: 'Cartera activa mensual',
       value: formatCurrency(portfolio.amount),
-      sub: `${portfolio.count} contratos activos · ${portfolio.pendingDecision.count} con vencimiento pasado`,
+      sub: `${portfolio.count} contratos · ${portfolio.excludedByEnd.count} sin cobro por fin contractual`,
       icon: Building2, 
       color: 'text-cyan-600', 
       bg: 'bg-cyan-50' 
