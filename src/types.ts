@@ -37,6 +37,7 @@ export interface Lead {
   payment_confirmed?: boolean;      // TRUE cuando se confirma el adelanto
   monto_anticipo_real?: number;     // Monto real depositado
   contract_signed_at?: string;      // Timestamp real en base de datos
+  paid_at?: string | null;          // Día real de recepción del anticipo (yyyy-MM-dd)
 }
 
 export interface LeadDocument {
@@ -208,6 +209,8 @@ export interface RentalActivity {
   created_at: string;
 }
 
+export type RentalTaxBasis = 'EXACT_FROM_SOURCE' | 'ESTIMATED_GROSS_16' | 'UNCLASSIFIED';
+
 export interface RentalPayment {
   id: string;
   rental_id: string;
@@ -215,7 +218,16 @@ export interface RentalPayment {
   payment_due_date: string;
   expected_amount: number;
   status: 'pending_confirmation' | 'confirmed' | 'cancelled';
+  /** Hora de conciliación en el CRM; la asigna el servidor. */
   confirmed_at: string | null;
+  /** Día real de recepción del dinero. Nulo en filas heredadas. */
+  paid_at?: string | null;
+  /** Monto realmente recibido, congelado al confirmar. */
+  paid_amount?: number | null;
+  subtotal_amount?: number | null;
+  tax_amount?: number | null;
+  tax_basis?: RentalTaxBasis | null;
+  settlement_adjustment_reason?: string | null;
   receipt_url: string | null;
   notes: string | null;
   created_by: string | null;

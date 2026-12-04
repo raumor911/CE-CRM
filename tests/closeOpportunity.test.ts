@@ -17,7 +17,7 @@ const product = (updates: Partial<Product> = {}): Product => ({
 });
 const draft = (updates: Partial<CloseDraft> = {}): CloseDraft => ({
   operation: 'rental', regularize: false, keepAssignment: false, productIds: ['p1'], withoutInventory: false, reason: '',
-  needsFinancialConfirmation: false, financialConfirmed: false, hasActiveRental: false,
+  needsFinancialConfirmation: false, financialConfirmed: false, advanceAmount: '', paidAt: '', hasActiveRental: false,
   rental: { customerName: ' Cliente  Uno ', startDate: '2026-12-05', endDate: '2027-06-04', location: '', quoteId: '', amounts: { p1: '4,500' } },
   ...updates,
 });

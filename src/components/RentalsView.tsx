@@ -55,6 +55,10 @@ import { buildRentalBridge } from '../lib/rentalSchedule';
 import { businessDate, monthEndDate } from '../lib/businessTime';
 import { loadConfirmedLeads, realAdvance } from '../finance/adapters/confirmedLeadPayments';
 import { RentalBridgePanel } from './rentals/RentalBridgePanel';
+import { ConfirmPaymentModal } from './rentals/ConfirmPaymentModal';
+import { PastDuePayments } from './rentals/PastDuePayments';
+import { RentalBackfillModal } from './rentals/RentalBackfillModal';
+import { pendingTotal } from '../lib/rentalSettlement';
 
 
 
@@ -95,17 +99,21 @@ export const RentalsView: React.FC = () => {
   const [selectedRentalId, setSelectedRentalId] = useState<string | null>(null);
   const {
     payments,
+    pastDue,
+    getCurrentMonthPayments,
     currentPeriod,
     hasPeriodChanged,
     acknowledgePeriodChange,
     ensureCurrentMonthPayments,
     error: paymentsError,
-    confirmMonthlyPayment,
+    confirmPayment,
     registerPaymentFollowUp,
     getPaymentFollowUps
   } = useRentalPayments();
 
   const [paymentTab, setPaymentTab] = useState<'pendientes' | 'confirmados' | 'todos'>('pendientes');
+  const [paymentScope, setPaymentScope] = useState<'current' | 'past'>('current');
+  const [backfillRentalId, setBackfillRentalId] = useState<string | null>(null);
   const [paymentToValidate, setPaymentToValidate] = useState<RentalPayment | null>(null);
   const [paymentToFollowUp, setPaymentToFollowUp] = useState<RentalPayment | null>(null);
   const [followUpsMap, setFollowUpsMap] = useState<Record<string, RentalActivity>>({});
@@ -144,7 +152,6 @@ export const RentalsView: React.FC = () => {
 
   const [paymentValidationModalOpen, setPaymentValidationModalOpen] = useState(false);
   const [paymentDetailModalOpen, setPaymentDetailModalOpen] = useState(false);
-  const [paymentStatusTarget, setPaymentStatusTarget] = useState<'current' | 'pending_confirmation'>('current');
   const [isMobileDetailOpen, setIsMobileDetailOpen] = useState(false);
   
   const [phoneModalOpen, setPhoneModalOpen] = useState(false);
@@ -243,10 +250,24 @@ export const RentalsView: React.FC = () => {
   );
 
   useEffect(() => {
-    if (payments.length > 0) {
-      getPaymentFollowUps(payments.map(p => p.id)).then(setFollowUpsMap);
-    }
-  }, [payments, getPaymentFollowUps]);
+    getPaymentFollowUps([...payments, ...pastDue]).then(setFollowUpsMap);
+  }, [payments, pastDue, getPaymentFollowUps]);
+
+  const today = businessDate(new Date());
+  const pastDueRows = useMemo(() => pastDue.map(p => {
+    const rental = rentals.find(r => r.id === p.rental_id);
+    return { ...p, client: rental?.customer_name || 'Desconocido', project: rental?.project_name, phone: rental?.customer_phone };
+  }), [pastDue, rentals]);
+  const pastDueAmount = pendingTotal(pastDue);
+
+  const openValidation = (payment: RentalPayment) => {
+    setPaymentToValidate(payment);
+    setPaymentValidationModalOpen(true);
+  };
+  // Si la fila ya no está pendiente o cambió su importe, el formulario abierto no puede enviarse.
+  const liveTarget = paymentToValidate && [...payments, ...pastDue].find(p => p.id === paymentToValidate.id);
+  const validationStale = !liveTarget || liveTarget.status !== 'pending_confirmation'
+    || Number(liveTarget.expected_amount) !== Number(paymentToValidate?.expected_amount);
 
   const { 
     activeCount, 
@@ -599,7 +620,7 @@ export const RentalsView: React.FC = () => {
             color="orange" 
           />
           <KpiCard 
-            title="Por confirmar" 
+            title="Por confirmar (mes)"
             value={payments.filter(p => p.status === 'pending_confirmation').length.toString()} 
             icon={payments.filter(p => p.status === 'pending_confirmation').length > 0 ? <CreditCard className="w-4 h-4 text-amber-600" /> : <CheckCircle2 className="w-4 h-4 text-green-600" />} 
             color={payments.filter(p => p.status === 'pending_confirmation').length > 0 ? "amber" : "green"} 
@@ -625,19 +646,25 @@ export const RentalsView: React.FC = () => {
             <div className="bg-white border border-zinc-200 rounded-2xl shadow-sm overflow-hidden flex flex-col">
               <div className="border-b border-zinc-100 px-4 pt-5 pb-4">
                 <h2 className="text-sm font-black text-zinc-900 uppercase tracking-tight">Seguimiento de pagos · {currentMonthName}</h2>
+                <div className="flex gap-2 mt-3" role="tablist">
+                  {([['current', 'Mes actual'], ['past', `Atrasados / periodos anteriores (${pastDue.length})`]] as const).map(([scope, text]) => (
+                    <button key={scope} type="button" role="tab" aria-selected={paymentScope === scope} onClick={() => setPaymentScope(scope)}
+                      className={cn("px-3 py-1.5 rounded-lg text-[11px] font-bold", paymentScope === scope ? "bg-zinc-900 text-white" : "bg-zinc-100 text-zinc-600")}>{text}</button>
+                  ))}
+                </div>
                 
                 {/* Resumen Mensual - Scrollable on mobile if needed, but 2x2 is better */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6 mb-2">
                   <div className="space-y-1">
-                    <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Esperado</p>
+                    <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Esperado del mes</p>
                     <p className="text-lg font-black text-zinc-900">{formatCurrency(expected)}</p>
                   </div>
                   <div className="space-y-1">
-                    <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Confirmado</p>
+                    <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Confirmado del mes</p>
                     <p className="text-lg font-black text-emerald-600">{formatCurrency(confirmed)}</p>
                   </div>
                   <div className="space-y-1">
-                    <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Pendiente</p>
+                    <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Pendiente del mes</p>
                     <p className="text-lg font-black text-amber-600">{formatCurrency(pending)}</p>
                   </div>
                   <div className="space-y-1">
@@ -651,13 +678,30 @@ export const RentalsView: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex gap-6 mt-6 overflow-x-auto scrollbar-hide">
+                <div className="mt-4 flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-amber-800">Cartera anterior pendiente · no incluida en el mes</p>
+                  <p className="text-lg font-black text-amber-800">{formatCurrency(pastDueAmount)}</p>
+                </div>
+
+                {paymentScope === 'current' && <div className="flex gap-6 mt-6 overflow-x-auto scrollbar-hide">
                   <button onClick={() => setPaymentTab('pendientes')} className={cn("text-xs font-bold pb-2 border-b-2 transition-all whitespace-nowrap", paymentTab === 'pendientes' ? 'text-zinc-900 border-zinc-900' : 'text-zinc-400 border-transparent hover:text-zinc-600')}>Pendientes</button>
                   <button onClick={() => setPaymentTab('confirmados')} className={cn("text-xs font-bold pb-2 border-b-2 transition-all whitespace-nowrap", paymentTab === 'confirmados' ? 'text-zinc-900 border-zinc-900' : 'text-zinc-400 border-transparent hover:text-zinc-600')}>Confirmados</button>
                   <button onClick={() => setPaymentTab('todos')} className={cn("text-xs font-bold pb-2 border-b-2 transition-all whitespace-nowrap", paymentTab === 'todos' ? 'text-zinc-900 border-zinc-900' : 'text-zinc-400 border-transparent hover:text-zinc-600')}>Todos</button>
-                </div>
+                </div>}
               </div>
 
+              {paymentScope === 'past' && (
+                <PastDuePayments
+                  rows={pastDueRows}
+                  followUps={followUpsMap}
+                  today={today}
+                  onSelect={setSelectedRentalId}
+                  onValidate={openValidation}
+                  onFollowUp={payment => { setPaymentToFollowUp(payment); setPaymentFollowUpModalOpen(true); }}
+                  onWhatsApp={payment => window.open(buildWhatsAppUrl(payment.phone!, `Hola ${payment.client}, te contacto de Creativos Espacios referente al pago de la renta del periodo ${payment.payment_period.slice(0, 7)}...`), '_blank')}
+                />
+              )}
+              {paymentScope === 'current' && <>
               {/* Desktop View Table */}
               <div className="hidden md:block overflow-x-auto max-h-[400px] overflow-y-auto custom-scrollbar">
                 <table className="w-full text-left text-xs whitespace-nowrap">
@@ -689,7 +733,12 @@ export const RentalsView: React.FC = () => {
                                 )}
                               </div>
                             </td>
-                            <td className="px-6 py-4 text-zinc-900 font-bold text-right">{formatCurrency(payment.expected_amount)}</td>
+                            <td className="px-6 py-4 text-zinc-900 font-bold text-right">
+                              {formatCurrency(payment.expected_amount)}
+                              {isConfirmed && payment.paid_amount != null && (
+                                <span className="block text-[10px] font-medium text-emerald-700">Recibido {formatCurrency(payment.paid_amount)}{payment.paid_at ? ` el ${formatLocalDate(payment.paid_at)}` : ''}</span>
+                              )}
+                            </td>
                             <td className="px-6 py-4 text-right space-x-2">
                               {isCancelled ? (
                                 <span className="text-[10px] font-black uppercase tracking-widest text-rose-600">Cancelado</span>
@@ -698,7 +747,6 @@ export const RentalsView: React.FC = () => {
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setPaymentToValidate(payment);
-                                    setPaymentStatusTarget('current');
                                     setPaymentValidationModalOpen(true);
                                   }}
                                   className="text-[10px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition-all active:scale-95"
@@ -762,6 +810,7 @@ export const RentalsView: React.FC = () => {
                           </div>
                           <div className="text-right">
                             <p className="font-black text-zinc-900 text-base">{formatCurrency(payment.expected_amount)}</p>
+                            {isConfirmed && payment.paid_amount != null && <p className="text-[10px] text-emerald-700">Recibido {formatCurrency(payment.paid_amount)}</p>}
                             <span className={cn(
                               "inline-block px-2 py-0.5 rounded-lg text-[8px] font-black uppercase tracking-widest mt-1.5 border shadow-sm",
                               isConfirmed ? "bg-emerald-50 text-emerald-600 border-emerald-100" : isCancelled ? "bg-rose-50 text-rose-600 border-rose-100" : "bg-amber-50 text-amber-600 border-amber-100"
@@ -779,7 +828,6 @@ export const RentalsView: React.FC = () => {
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setPaymentToValidate(payment);
-                                setPaymentStatusTarget('current');
                                 setPaymentValidationModalOpen(true);
                               }}
                               className="flex-1 bg-zinc-900 text-white text-[10px] font-black uppercase tracking-[0.2em] py-4 rounded-2xl active:scale-95 transition-all shadow-xl shadow-zinc-900/10 flex items-center justify-center gap-2"
@@ -818,6 +866,7 @@ export const RentalsView: React.FC = () => {
                   })
                 )}
               </div>
+              </>}
             </div>
 
             {/* Sección 2: Directorio de Rentas (Tabla Principal) */}
@@ -1493,6 +1542,7 @@ export const RentalsView: React.FC = () => {
                       {selectedRental.status === 'active' && (
                         <div className="grid grid-cols-1 gap-2">
                           <button onClick={() => setRenewModalOpen(true)} className="w-full py-3 bg-zinc-900 text-white text-[10px] font-black uppercase tracking-widest rounded-xl transition-all shadow-lg shadow-zinc-900/10">Renovar</button>
+                          <button onClick={() => setBackfillRentalId(selectedRental.id)} className="w-full py-3 bg-white border border-zinc-200 text-zinc-700 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-zinc-50">Revisar/generar periodos anteriores</button>
                           <div className="grid grid-cols-2 gap-2">
                             <button onClick={() => setCompleteModalOpen(true)} className="py-3 bg-white border border-zinc-200 text-emerald-600 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all hover:bg-emerald-50">Finalizar</button>
                             <button onClick={() => setCancelModalOpen(true)} className="py-3 bg-white border border-zinc-200 text-rose-600 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all hover:bg-rose-50">Cancelar</button>
@@ -1546,6 +1596,7 @@ export const RentalsView: React.FC = () => {
         onClose={() => setIsMobileDetailOpen(false)}
         onEdit={(id) => { setEditingRentalId(id); setIsFormOpen(true); }}
         onRenew={(id) => { setSelectedRentalId(id); setRenewModalOpen(true); }}
+        onReviewPastPeriods={(id) => { setIsMobileDetailOpen(false); setBackfillRentalId(id); }}
         onComplete={(id) => { setSelectedRentalId(id); setCompleteModalOpen(true); }}
         onCancel={(id) => { setSelectedRentalId(id); setCancelModalOpen(true); }}
         onAddActivity={(id) => { setSelectedRentalId(id); setFollowUpModalOpen(true); }}
@@ -1733,7 +1784,8 @@ export const RentalsView: React.FC = () => {
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/50" onClick={() => setPaymentFollowUpModalOpen(false)} />
             <motion.div initial={{ scale: 0.95 }} animate={{ scale: 1 }} exit={{ scale: 0.95 }} className="relative bg-white rounded-xl shadow-xl w-full max-w-md p-6">
-              <h3 className="text-lg font-bold mb-4">Registrar Seguimiento de Pago</h3>
+              <h3 className="text-lg font-bold mb-1">Registrar Seguimiento de Pago</h3>
+              <p className="text-xs text-gray-500 mb-4">Periodo {paymentToFollowUp?.payment_period.slice(0, 7)}</p>
               <div className="space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-gray-700 mb-1">Tipo de seguimiento</label>
@@ -1757,11 +1809,11 @@ export const RentalsView: React.FC = () => {
                   <button 
                     onClick={async () => {
                       if (paymentFollowUpNotes && paymentToFollowUp) {
-                        await registerPaymentFollowUp(paymentToFollowUp.id, paymentToFollowUp.rental_id, paymentFollowUpType, paymentFollowUpNotes);
+                        await registerPaymentFollowUp(paymentToFollowUp, paymentFollowUpType, paymentFollowUpNotes);
                         setPaymentFollowUpModalOpen(false);
                         setPaymentFollowUpNotes('');
                         // Refetch followups
-                        getPaymentFollowUps(payments.map(p => p.id)).then(setFollowUpsMap);
+                        getPaymentFollowUps([...payments, ...pastDue]).then(setFollowUpsMap);
                       }
                     }}
                     className="px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700"
@@ -1841,47 +1893,32 @@ export const RentalsView: React.FC = () => {
         )}
 
         {paymentValidationModalOpen && paymentToValidate && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/50" onClick={() => setPaymentValidationModalOpen(false)} />
-            <motion.div initial={{ scale: 0.95 }} animate={{ scale: 1 }} exit={{ scale: 0.95 }} className="relative bg-white rounded-xl shadow-xl w-full max-w-md p-6">
-              <h3 className="text-lg font-bold mb-4 flex items-center gap-2 text-green-700">
-                <CheckCircle2 className="w-5 h-5" /> Validar Pago
-              </h3>
-              <div className="space-y-4">
-                <div className="bg-gray-50 p-3 rounded-lg text-sm mb-4">
-                  <p><span className="font-medium">Cliente:</span> {(paymentToValidate as any).client}</p>
-                  <p><span className="font-medium">Periodo:</span> {format(parseLocalDate(paymentToValidate.payment_period) || new Date(), 'MMMM yyyy', { locale: es })}</p>
-                  <p><span className="font-medium">Importe:</span> {formatCurrency(paymentToValidate.expected_amount)}</p>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">URL del comprobante (Opcional)</label>
-                  <input type="url" id="receiptUrl" className="w-full border border-gray-300 rounded-lg px-3 py-3 md:py-2 text-base md:text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="https://..." />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Notas (Opcional)</label>
-                  <textarea id="paymentNotes" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm h-20 focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Referencia o comentario..."></textarea>
-                </div>
-                <div className="flex justify-end gap-2 mt-6">
-                  <button onClick={() => setPaymentValidationModalOpen(false)} className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 rounded-lg transition-colors">Cancelar</button>
-                  <button 
-                    onClick={async () => {
-                      const receiptUrl = (document.getElementById('receiptUrl') as HTMLInputElement)?.value;
-                      const notes = (document.getElementById('paymentNotes') as HTMLTextAreaElement)?.value;
-                      try {
-                        await confirmMonthlyPayment(paymentToValidate.id, paymentToValidate.rental_id, paymentToValidate.expected_amount, receiptUrl, notes);
-                        setPaymentValidationModalOpen(false);
-                      } catch (err) {
-                        console.error('Error changing payment status:', err);
-                      }
-                    }}
-                    className="px-4 py-2 text-sm text-white rounded-lg transition-colors shadow-sm bg-green-600 hover:bg-green-700"
-                  >
-                    Confirmar Pago
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          </div>
+          <ConfirmPaymentModal
+            key={paymentToValidate.id}
+            payment={paymentToValidate}
+            client={rentals.find(r => r.id === paymentToValidate.rental_id)?.customer_name || 'Desconocido'}
+            stale={validationStale}
+            onClose={() => setPaymentValidationModalOpen(false)}
+            onConfirm={async settlement => {
+              await confirmPayment(paymentToValidate, settlement);
+              setPaymentValidationModalOpen(false);
+              // El estado de la renta y su historial cambian en el servidor.
+              await fetchRentals();
+              if (selectedRentalId === paymentToValidate.rental_id) setActivities(await getRentalActivities(paymentToValidate.rental_id));
+            }}
+          />
+        )}
+
+        {backfillRentalId && rentals.some(r => r.id === backfillRentalId) && (
+          <RentalBackfillModal
+            rental={rentals.find(r => r.id === backfillRentalId)!}
+            onClose={() => setBackfillRentalId(null)}
+            onCreated={async () => {
+              await getCurrentMonthPayments(currentPeriod);
+              setPaymentScope('past');
+              if (selectedRentalId === backfillRentalId) setActivities(await getRentalActivities(backfillRentalId));
+            }}
+          />
         )}
 
         {phoneModalOpen && (

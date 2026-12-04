@@ -19,6 +19,7 @@ interface RentalDetailPanelProps {
   onClose: () => void;
   onEdit: (rentalId: string) => void;
   onRenew: (rentalId: string) => void;
+  onReviewPastPeriods: (rentalId: string) => void;
   onComplete: (rentalId: string) => void;
   onCancel: (rentalId: string) => void;
   onAddActivity: (rentalId: string) => void;
@@ -41,6 +42,7 @@ export const RentalDetailPanel: React.FC<RentalDetailPanelProps> = ({
   onClose,
   onEdit,
   onRenew,
+  onReviewPastPeriods,
   onComplete,
   onCancel,
   onAddActivity,
@@ -352,6 +354,12 @@ export const RentalDetailPanel: React.FC<RentalDetailPanelProps> = ({
                         <span className="text-[9px] font-bold opacity-60 uppercase tracking-widest">Extender contrato</span>
                       </div>
                       <CalendarClock size={20} className="group-hover:scale-110 transition-transform" />
+                    </button>
+                    <button
+                      onClick={() => onReviewPastPeriods(rental.id)}
+                      className="sm:col-span-2 px-6 py-4 rounded-3xl bg-white border border-zinc-200 text-zinc-700 text-xs font-black uppercase tracking-wider hover:bg-zinc-50 transition-all active:scale-[0.98]"
+                    >
+                      Revisar/generar periodos anteriores
                     </button>
                     <button
                       onClick={() => onComplete(rental.id)}

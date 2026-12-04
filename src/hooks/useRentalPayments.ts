@@ -2,20 +2,15 @@ import { useState, useCallback, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { RentalPayment, RentalActivity } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { format } from 'date-fns';
-import { es } from 'date-fns/locale';
+import { fetchAll } from '../lib/fetchAll';
+import { sortPastDue, type Settlement } from '../lib/rentalSettlement';
 import { useCurrentBillingPeriod } from './useCurrentBillingPeriod';
-
-// Helper to safely parse local date string YYYY-MM-DD or ISO string
-const parseLocalDate = (dateStr: string) => {
-  const datePart = dateStr.split('T')[0];
-  const [year, month, day] = datePart.split('-').map(Number);
-  return new Date(year, month - 1, day);
-};
 
 export const useRentalPayments = () => {
   const { user } = useAuth();
   const [payments, setPayments] = useState<RentalPayment[]>([]);
+  /** Pendientes de periodos anteriores: cartera aparte, nunca parte del mes actual. */
+  const [pastDue, setPastDue] = useState<RentalPayment[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   
@@ -44,17 +39,18 @@ export const useRentalPayments = () => {
     setLoading(true);
     setError(null);
     try {
-      const { data, error: fetchError } = await supabase
-        .from('rental_payments')
-        .select('*')
-        .eq('payment_period', period);
-
-      if (fetchError) throw fetchError;
-      
-      setPayments(data || []);
-      return data || [];
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const [current, past] = await Promise.all([
+        fetchAll<RentalPayment>(() => supabase.from('rental_payments').select('*')
+          .eq('payment_period', period).order('id')),
+        fetchAll<RentalPayment>(() => supabase.from('rental_payments').select('*')
+          .eq('status', 'pending_confirmation').lt('payment_period', period)
+          .order('payment_period').order('payment_due_date').order('rental_id').order('id')),
+      ]);
+      setPayments(current);
+      setPastDue(sortPastDue(past));
+      return current;
+    } catch (err: any) {
+      const msg = err?.message || String(err);
       setError(msg);
       console.error('Error fetching payments:', err);
       return [];
@@ -63,29 +59,26 @@ export const useRentalPayments = () => {
     }
   }, []);
 
-  const confirmMonthlyPayment = async (
-    paymentId: string,
-    rentalId: string,
-    expectedAmount: number,
-    optionalReceiptUrl: string = '',
-    optionalNotes: string = ''
-  ) => {
+  const confirmPayment = async (payment: RentalPayment, settlement: Settlement) => {
     setLoading(true);
     setError(null);
     try {
-      // Antes de confirmar, el pendiente debe reflejar el contrato vigente.
-      const { error: syncError } = await supabase.rpc('sync_current_rental_payments', { p_rental_id: rentalId });
+      // Antes de confirmar el mes actual, el pendiente debe reflejar el contrato vigente.
+      const { error: syncError } = await supabase.rpc('sync_current_rental_payments', { p_rental_id: payment.rental_id });
       if (syncError) throw syncError;
 
       const { error: rpcError } = await supabase.rpc('confirm_rental_payment', {
-        p_payment_id: paymentId,
-        p_rental_id: rentalId,
-        p_expected_amount: expectedAmount,
-        p_receipt_url: optionalReceiptUrl || null,
-        p_notes: optionalNotes || null,
-        p_user_id: user?.id,
-        p_period_label: format(parseLocalDate(currentPeriod), 'MMMM \'de\' yyyy', { locale: es }),
-        p_payment_period: currentPeriod
+        p_payment_id: payment.id,
+        p_rental_id: payment.rental_id,
+        p_expected_amount: payment.expected_amount,
+        p_paid_at: settlement.paidAt,
+        p_paid_amount: settlement.paidAmount,
+        p_tax_basis: settlement.taxBasis,
+        p_subtotal_amount: settlement.subtotal,
+        p_tax_amount: settlement.tax,
+        p_adjustment_reason: settlement.adjustmentReason,
+        p_receipt_url: settlement.receiptUrl,
+        p_notes: settlement.notes
       });
       if (rpcError) throw rpcError;
 
@@ -102,34 +95,30 @@ export const useRentalPayments = () => {
   };
 
   const registerPaymentFollowUp = async (
-    paymentId: string,
-    rentalId: string,
+    payment: RentalPayment,
     followUpType: string,
     description: string
   ) => {
     setLoading(true);
     setError(null);
     try {
-      const activityData = {
-        rental_id: rentalId,
-        activity_type: 'payment_follow_up',
-        description: description,
-        previous_data: {
-          payment_id: paymentId,
-          payment_period: currentPeriod,
-          follow_up_type: followUpType
-        },
-        created_by: user?.id
-      };
-
       const { error: activityError } = await supabase
         .from('rental_activities')
-        .insert([activityData]);
+        .insert([{
+          rental_id: payment.rental_id,
+          activity_type: 'payment_follow_up',
+          description,
+          previous_data: {
+            payment_id: payment.id,
+            payment_period: payment.payment_period,
+            follow_up_type: followUpType
+          },
+          created_by: user?.id
+        }]);
 
       if (activityError) throw activityError;
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setError(msg);
+    } catch (err: any) {
+      setError(err?.message || String(err));
       console.error('Error registering follow up:', err);
       throw err;
     } finally {
@@ -137,34 +126,26 @@ export const useRentalPayments = () => {
     }
   };
 
-  const getPaymentFollowUps = useCallback(async (paymentIds: string[]) => {
-    if (!paymentIds.length) return {};
-    
+  /** Último seguimiento de cada pago. */
+  const getPaymentFollowUps = useCallback(async (rows: Pick<RentalPayment, 'id' | 'rental_id'>[]) => {
+    const latest: Record<string, RentalActivity> = {};
+    const paymentIds = new Set(rows.map(row => row.id));
+    const rentalIds = [...new Set(rows.map(row => row.rental_id))];
     try {
-      const { data, error } = await supabase
-        .from('rental_activities')
-        .select('*')
-        .eq('activity_type', 'payment_follow_up')
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-
-      const latestFollowUps: Record<string, RentalActivity> = {};
-      
-      if (data) {
-        data.forEach(activity => {
-          const pId = activity.previous_data?.payment_id;
-          if (pId && paymentIds.includes(pId) && !latestFollowUps[pId]) {
-            latestFollowUps[pId] = activity;
-          }
+      for (let index = 0; index < rentalIds.length; index += 100) {
+        const chunk = rentalIds.slice(index, index + 100);
+        const activities = await fetchAll<RentalActivity>(() => supabase.from('rental_activities').select('*')
+          .eq('activity_type', 'payment_follow_up').in('rental_id', chunk)
+          .order('created_at', { ascending: false }).order('id'));
+        activities.forEach(activity => {
+          const paymentId = activity.previous_data?.payment_id;
+          if (paymentId && paymentIds.has(paymentId) && !latest[paymentId]) latest[paymentId] = activity;
         });
       }
-
-      return latestFollowUps;
     } catch (err) {
       console.error('Error fetching follow ups:', err);
-      return {};
     }
+    return latest;
   }, []);
 
   const getPaymentDetail = useCallback(async (paymentId: string) => {
@@ -185,6 +166,7 @@ export const useRentalPayments = () => {
 
   return {
     payments,
+    pastDue,
     loading,
     error,
     currentPeriod,
@@ -192,7 +174,7 @@ export const useRentalPayments = () => {
     acknowledgePeriodChange,
     ensureCurrentMonthPayments,
     getCurrentMonthPayments,
-    confirmMonthlyPayment,
+    confirmPayment,
     registerPaymentFollowUp,
     getPaymentFollowUps,
     getPaymentDetail
