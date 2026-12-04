@@ -1,4 +1,5 @@
 import type { Lead, Product, ProductType, Quote, QuoteItem } from '../types';
+import { businessDate } from './businessTime';
 
 /**
  * Reglas de presentación del cierre con inventario. La base de datos (close_lead_with_inventory)
@@ -97,13 +98,24 @@ export interface CloseDraft {
   reason: string;
   needsFinancialConfirmation: boolean;
   financialConfirmed: boolean;
+  /** Solo renta: monto recibido (opcional) y su día real. Sin monto no se registra ingreso. */
+  advanceAmount: string;
+  paidAt: string;
   /** Renta activa ya ligada a la oportunidad; si existe no se capturan datos de contrato. */
   hasActiveRental: boolean;
   rental: RentalDraft;
 }
 
-export const validateCloseDraft = (draft: CloseDraft): string | null => {
+const capturesAdvance = (draft: CloseDraft) =>
+  draft.operation === 'rental' && !draft.regularize && draft.needsFinancialConfirmation && draft.advanceAmount.trim() !== '';
+
+export const validateCloseDraft = (draft: CloseDraft, today: string = businessDate(new Date())): string | null => {
   if (draft.needsFinancialConfirmation && !draft.financialConfirmed) return 'Confirma que el pago o adelanto fue recibido.';
+  if (capturesAdvance(draft)) {
+    if (!(parseAmount(draft.advanceAmount) > 0)) return 'El monto recibido debe ser mayor a $0, con máximo dos decimales.';
+    if (!draft.paidAt) return 'Captura la fecha real en que se recibió el pago.';
+    if (draft.paidAt > today) return 'La fecha real de pago no puede ser futura.';
+  }
   if (draft.keepAssignment) return null;
   if (draft.withoutInventory) {
     if (draft.operation !== 'sale') return 'Una renta requiere al menos un producto.';
@@ -133,18 +145,21 @@ export interface CloseLeadRequest {
   p_regularize: boolean;
 }
 
-const LEAD_UPDATE_KEYS = ['payment_confirmed', 'contract_signed_at', 'monto_anticipo_real', 'last_activity'] as const;
+const LEAD_UPDATE_KEYS = ['payment_confirmed', 'contract_signed_at', 'monto_anticipo_real', 'paid_at', 'last_activity'] as const;
 
 export const buildCloseRequest = (leadId: string, draft: CloseDraft, pendingUpdates: Partial<Lead>): CloseLeadRequest => {
   const noProducts = draft.keepAssignment || draft.withoutInventory;
   const productIds = noProducts ? [] : draft.productIds;
   const capturesRental = draft.operation === 'rental' && !noProducts && !draft.hasActiveRental;
+  const updates: Partial<Lead> = capturesAdvance(draft)
+    ? { ...pendingUpdates, monto_anticipo_real: parseAmount(draft.advanceAmount), paid_at: draft.paidAt }
+    : pendingUpdates;
   return {
     p_lead_id: leadId,
     p_operation: draft.operation,
     p_product_ids: productIds,
     p_lead_updates: draft.regularize ? {} : Object.fromEntries(
-      LEAD_UPDATE_KEYS.filter(key => pendingUpdates[key] !== undefined).map(key => [key, pendingUpdates[key]]),
+      LEAD_UPDATE_KEYS.filter(key => updates[key] !== undefined).map(key => [key, updates[key]]),
     ),
     p_rental: capturesRental ? {
       customer_name: draft.rental.customerName.trim().replace(/\s+/g, ' '),

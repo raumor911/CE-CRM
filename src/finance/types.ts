@@ -302,6 +302,19 @@ export interface FinanceCollectedIncomeItem {
   rental_id?: string | null;
   concept?: 'INITIAL_PAYMENT';
   notes?: string;
+  /** Rentas: collected_at es la fecha de efectivo (paid_at si existe); lo demás es auditoría y obligación. */
+  paid_at?: string | null;
+  confirmed_at?: string | null;
+  expected_amount?: number | null;
+  subtotal_amount?: number | null;
+  tax_amount?: number | null;
+  tax_basis?: 'EXACT_FROM_SOURCE' | 'ESTIMATED_GROSS_16' | 'UNCLASSIFIED' | null;
+  adjustment_amount?: number | null;
+  adjustment_reason?: string | null;
+  /** Sin monto recibido guardado: el importe es un proxy histórico de pago completo. */
+  legacy_amount?: boolean;
+  /** Sin fecha real: la fecha de efectivo es la de confirmación o cierre. */
+  date_fallback?: boolean;
 }
 
 export interface FinanceCollectedIncomeResult {
@@ -541,7 +554,7 @@ export type FinanceReportSourceType =
   | 'RECURRING_ESTIMATE'
   | 'PAYROLL_ESTIMATE';
 
-export type FinanceReportVatBasis = 'EXACT_FROM_SOURCE' | 'ESTIMATED_GROSS_16';
+export type FinanceReportVatBasis = 'EXACT_FROM_SOURCE' | 'ESTIMATED_GROSS_16' | 'UNCLASSIFIED';
 
 export interface FinanceReportTotals {
   costCents: number;

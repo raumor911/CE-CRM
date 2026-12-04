@@ -9,6 +9,8 @@ import { differenceInHours, parseISO } from 'date-fns';
 import { useLeadAutomation } from '../hooks/useLeadAutomation';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { getClosureOperation } from '../lib/closeOpportunity';
+import { businessDate } from '../lib/businessTime';
 
 interface LeadCardProps {
   lead: Lead;
@@ -81,10 +83,26 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, onUpdateLead, onSelect
         return;
       }
 
+      // Rentas: Finanzas fecha el anticipo por el día en que se recibió, no por el de esta captura.
+      let paidAt: string | undefined;
+      if (getClosureOperation(lead.category) === 'rental') {
+        const today = businessDate(new Date());
+        const value = window.prompt("Fecha real en que se recibió el pago (AAAA-MM-DD):", today);
+        if (value === null) return;
+        paidAt = value.trim();
+        const valid = /^\d{4}-\d{2}-\d{2}$/.test(paidAt) && !Number.isNaN(Date.parse(paidAt))
+          && new Date(paidAt).toISOString().startsWith(paidAt) && paidAt <= today;
+        if (!valid) {
+          alert("Captura una fecha válida (AAAA-MM-DD) que no sea futura.");
+          return;
+        }
+      }
+
       // REGLA DE NEGOCIO: Sincronización de columnas financieras
       const updates: Partial<Lead> = {
         payment_confirmed: true,
         monto_anticipo_real: amount,
+        ...(paidAt ? { paid_at: paidAt } : {}),
         contract_signed_at: new Date().toISOString(),
         last_activity: new Date().toISOString()
       };

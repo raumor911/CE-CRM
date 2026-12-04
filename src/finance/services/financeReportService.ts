@@ -50,6 +50,8 @@ export const FISCAL_DISCLAIMER =
   'Reporte financiero administrativo. No es un CFDI, comprobante fiscal ni declaración de IVA.';
 export const ESTIMATED_VAT_NOTE =
   'IVA estimado: el importe mostrado se trata como total con IVA 16% incluido (base = total / 1.16).';
+export const UNCLASSIFIED_VAT_NOTE =
+  'Importes no clasificados: se muestran íntegros en Costo/Base, sin IVA separado; no es una base fiscal.';
 export const PROJECTION_NOTE =
   'Recurrentes y nómina son proyecciones de los perfiles activos hoy, no pagos reales; el recurrente no aplica la frecuencia del perfil.';
 
@@ -108,24 +110,47 @@ const salesRows = (items: FinanceCollectedIncomeItem[], { partyNames }: Names) =
     )
   );
 
-// Sin un desglose guardado junto con cada pago, base e IVA de rentas son estimados a partir del bruto.
-const rentalRows = (items: FinanceCollectedIncomeItem[], { partyNames }: Names) =>
-  items.map((item, index) =>
-    estimatedRow(
-      {
-        sourceId: item.source_id,
-        sourceType: 'RENTAL',
-        label: `Renta ${index + 1}`,
-        party: partyNames ? item.label : null,
-        date: item.collected_at ? businessDate(item.collected_at) : null,
-        status: 'Pago confirmado',
-        origin: item.concept === 'INITIAL_PAYMENT'
-          ? `Anticipo/pago inicial de renta · ref ${item.source_id.replace('initial:', '').slice(0, 8)}`
-          : `Seguimiento de pagos${item.payment_period ? ` · periodo ${item.payment_period.slice(0, 7)}` : ''} · ref ${item.source_id.slice(0, 8)}`,
-      },
-      toReportCents(item.amount)
-    )
-  );
+const money = (amount: number) => `$${amount.toLocaleString('es-MX', { minimumFractionDigits: 2 })}`;
+
+const rentalOrigin = (item: FinanceCollectedIncomeItem, { partyNames }: Names) => {
+  if (item.concept === 'INITIAL_PAYMENT') {
+    return `Anticipo/pago inicial de renta · ref ${item.source_id.replace('initial:', '').slice(0, 8)}` +
+      (item.date_fallback ? ' · fecha de cierre (sin fecha real)' : '');
+  }
+  return [
+    'Seguimiento de pagos',
+    item.payment_period ? `periodo ${item.payment_period.slice(0, 7)}` : null,
+    `ref ${item.source_id.slice(0, 8)}`,
+    item.paid_at && item.confirmed_at ? `conciliado ${businessDate(item.confirmed_at)}` : null,
+    item.legacy_amount ? 'heredado: importe esperado como proxy' : null,
+    (item.adjustment_amount || 0) > 0
+      ? `ajuste no cobrado ${money(item.adjustment_amount!)}${partyNames && item.adjustment_reason ? ` (${item.adjustment_reason})` : ''}`
+      : null,
+  ].filter(Boolean).join(' · ');
+};
+
+// Con desglose guardado en el pago se usa tal cual; anticipos y filas heredadas se estiman a partir del bruto.
+const rentalRows = (items: FinanceCollectedIncomeItem[], names: Names) =>
+  items.map((item, index): FinanceReportAmount => {
+    const row = {
+      sourceId: item.source_id,
+      sourceType: 'RENTAL' as const,
+      label: `Renta ${index + 1}`,
+      party: names.partyNames ? item.label : null,
+      date: item.collected_at ? businessDate(item.collected_at) : null,
+      status: 'Pago confirmado',
+      origin: rentalOrigin(item, names),
+    };
+    const totalCents = toReportCents(item.amount);
+    if (item.tax_basis === 'UNCLASSIFIED') return { ...row, costCents: totalCents, vatCents: 0, totalCents, vatBasis: 'UNCLASSIFIED' };
+    if (item.tax_basis && item.subtotal_amount != null && item.tax_amount != null) {
+      return {
+        ...row, costCents: toReportCents(item.subtotal_amount), vatCents: toReportCents(item.tax_amount),
+        totalCents, vatBasis: item.tax_basis,
+      };
+    }
+    return estimatedRow(row, totalCents);
+  });
 
 const matchesCategory = (expense: FinanceExpense, category: FinanceReportExpenseCategory) => {
   const specific: Record<string, FinanceReportExpenseCategory> = {
@@ -301,6 +326,7 @@ export const buildReportDataset = (
   const rows = sections.flatMap(section => section.rows);
   const notes = [FISCAL_DISCLAIMER];
   if (rows.some(row => row.vatBasis === 'ESTIMATED_GROSS_16')) notes.push(ESTIMATED_VAT_NOTE);
+  if (rows.some(row => row.vatBasis === 'UNCLASSIFIED')) notes.push(UNCLASSIFIED_VAT_NOTE);
   if (sections.some(section => section.key === 'RECURRING' || section.key === 'PAYROLL')) notes.push(PROJECTION_NOTE);
   if (include.traceabilityNotes) {
     if (income.some(section => section.key === 'SALES')) notes.push(...data.salesIncome.dataGapNotes);

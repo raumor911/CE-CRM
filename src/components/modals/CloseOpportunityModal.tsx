@@ -9,6 +9,7 @@ import {
 import { formatMoney } from '../../lib/quoteMath';
 import { TAX_RATE } from '../../config/quoteDefaults';
 import { cn } from '../../lib/utils';
+import { businessDate } from '../../lib/businessTime';
 
 interface Props {
   lead: Lead;
@@ -33,6 +34,8 @@ export const CloseOpportunityModal: React.FC<Props> = ({ lead, mode, pendingUpda
   const [withoutInventory, setWithoutInventory] = useState(false);
   const [reason, setReason] = useState('');
   const [financialConfirmed, setFinancialConfirmed] = useState(false);
+  const [advanceAmount, setAdvanceAmount] = useState(Number(lead.monto_anticipo_real) > 0 ? String(lead.monto_anticipo_real) : '');
+  const [paidAt, setPaidAt] = useState('');
   const [rental, setRental] = useState<RentalDraft>({
     customerName: lead.lead_name || '', startDate: '', endDate: '', location: '', quoteId: '', amounts: {},
   });
@@ -99,7 +102,7 @@ export const CloseOpportunityModal: React.FC<Props> = ({ lead, mode, pendingUpda
   const draft: CloseDraft = {
     operation, regularize, keepAssignment, productIds: selected, withoutInventory, reason,
     needsFinancialConfirmation: !regularize && !(lead.payment_confirmed === true && Boolean(lead.contract_signed_at)),
-    financialConfirmed, hasActiveRental: activeRental !== null, rental,
+    financialConfirmed, advanceAmount, paidAt, hasActiveRental: activeRental !== null, rental,
   };
   const capturesRental = operation === 'rental' && !keepAssignment && !activeRental;
   const totals = rentalTotals(selected.map(id => parseAmount(rental.amounts[id] ?? '') || 0), taxRate);
@@ -321,6 +324,19 @@ export const CloseOpportunityModal: React.FC<Props> = ({ lead, mode, pendingUpda
                 <input type="checkbox" checked={financialConfirmed} onChange={e => { setFinancialConfirmed(e.target.checked); setError(null); }} />
                 Confirmo que el pago o adelanto fue recibido
               </label>
+            )}
+            {draft.needsFinancialConfirmation && operation === 'rental' && financialConfirmed && (
+              <div className="grid md:grid-cols-2 gap-4 pt-2">
+                <label className="block space-y-1"><span className={label}>Monto recibido (MXN)</span>
+                  <input inputMode="decimal" className={field} placeholder="0.00" value={advanceAmount}
+                    onChange={e => { setAdvanceAmount(e.target.value); setError(null); }} /></label>
+                <label className="block space-y-1"><span className={label}>Fecha real de pago</span>
+                  <input type="date" className={field} max={businessDate(new Date())} value={paidAt}
+                    onChange={e => { setPaidAt(e.target.value); setError(null); }} /></label>
+                <p className="text-xs text-zinc-500 md:col-span-2">
+                  Sin monto recibido, el cierre se guarda pero Finanzas no registra ningún ingreso por este anticipo.
+                </p>
+              </div>
             )}
           </section>
         </fieldset>

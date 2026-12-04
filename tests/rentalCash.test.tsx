@@ -12,36 +12,7 @@ import { createFinanceService } from '../src/finance/services/financeService';
 import { businessDate, businessPeriod, businessRangeUtc } from '../src/lib/businessTime';
 import { summarizeRentalPayments } from '../src/lib/rentalPaymentTotals';
 import { activePortfolio, buildRentalBridge, paymentDueDate } from '../src/lib/rentalSchedule';
-import { supabase } from '../src/lib/supabase';
-
-type Db = { rentals?: any[]; rental_payments?: any[]; leads?: any[] };
-
-const comparable = (value: any) => (typeof value === 'string' && value.includes('T') ? Date.parse(value) : value);
-
-/** Supabase de solo lectura en memoria: aplica los filtros que usan los adaptadores. */
-const mockDb = (t: TestContext, db: Db) => {
-  t.mock.method(supabase, 'from', (table: string) => {
-    const filters: ((row: any) => boolean)[] = [];
-    const compare = (column: string, value: any, test: (a: any, b: any) => boolean) => {
-      filters.push(row => row[column] != null && test(comparable(row[column]), comparable(value)));
-      return query;
-    };
-    const query: any = {
-      select: () => query,
-      order: () => query,
-      eq: (c: string, v: any) => { filters.push(row => row[c] === v); return query; },
-      is: (c: string, v: null) => { filters.push(row => (row[c] ?? null) === v); return query; },
-      in: (c: string, v: any[]) => { filters.push(row => v.includes(row[c])); return query; },
-      gte: (c: string, v: any) => compare(c, v, (a, b) => a >= b),
-      lte: (c: string, v: any) => compare(c, v, (a, b) => a <= b),
-      lt: (c: string, v: any) => compare(c, v, (a, b) => a < b),
-      then: (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => Promise.resolve({
-        data: ((db as any)[table] || []).filter((row: any) => filters.every(filter => filter(row))), error: null,
-      }).then(resolve, reject),
-    };
-    return query;
-  });
-};
+import { mockDb } from './helpers/mockDb';
 
 const rental = (id: string, extra: Record<string, unknown> = {}) => ({
   id, lead_id: null, customer_name: `Cliente ${id}`, project_name: null, start_date: '2026-05-10', status: 'active',
@@ -85,7 +56,7 @@ test('caja de rentas: solo confirmados por confirmed_at, con límites locales y 
   assert.equal(result.total, 19);
   assert.deepEqual(result.items.map(item => item.source_id).sort(), ['first-instant', 'last-instant', 'late']);
   assert.equal(result.items[0].label, 'Cliente r1');
-  hasNote(result.dataGapNotes, '1 pago(s) confirmado(s) sin fecha de confirmación por $128.00');
+  hasNote(result.dataGapNotes, '1 pago(s) confirmado(s) sin fecha de pago ni de confirmación por $128.00');
 });
 
 test('anticipo de renta: cuenta una vez como renta, nunca como venta; el presupuesto no es efectivo', async t => {
@@ -171,7 +142,7 @@ test('balance anual y reporte: usan el mismo efectivo confirmado, con fecha loca
     include: { detailRows: true, categoryBreakdown: false, partyNames: false, paymentStatusAndOrigin: true, traceabilityNotes: true },
   }, annual.months[10]);
   assert.deepEqual(dataset.sections[0].rows.map(row => [row.date, row.status, row.origin, row.vatBasis, row.totalCents]),
-    [['2025-11-30', 'Pago confirmado', 'Seguimiento de pagos · periodo 2025-11 · ref nov', 'ESTIMATED_GROSS_16', 23200]]);
+    [['2025-11-30', 'Pago confirmado', 'Seguimiento de pagos · periodo 2025-11 · ref nov · heredado: importe esperado como proxy', 'ESTIMATED_GROSS_16', 23200]]);
 });
 
 test('cartera y puente: exclusiones sin solaparse, vencidas activas en cartera y cancelados fuera', () => {

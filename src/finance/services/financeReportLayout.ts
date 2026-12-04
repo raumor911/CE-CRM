@@ -12,7 +12,8 @@ export const formatReportMoney = (cents: number) =>
 
 export const AMOUNT_HEADERS = ['Costo/Base', 'IVA 16%', 'Total'] as const;
 
-const basisLabel = (row: FinanceReportAmount) => (row.vatBasis === 'EXACT_FROM_SOURCE' ? 'Exacto' : 'Estimado');
+const BASIS_LABELS = { EXACT_FROM_SOURCE: 'Exacto', ESTIMATED_GROSS_16: 'Estimado', UNCLASSIFIED: 'No clasificado' } as const;
+const basisLabel = (row: FinanceReportAmount) => BASIS_LABELS[row.vatBasis];
 
 export const buildReportLayout = (dataset: FinanceMonthlyReportDataset) => {
   const { include } = dataset;
@@ -34,16 +35,18 @@ export const buildReportLayout = (dataset: FinanceMonthlyReportDataset) => {
 
   const sections = dataset.sections.map(section => {
     const estimated = section.rows.filter(row => row.vatBasis === 'ESTIMATED_GROSS_16').length;
+    const unclassified = section.rows.filter(row => row.vatBasis === 'UNCLASSIFIED').length;
     return {
       label: section.label,
       totals: section.totals,
       basisNote: section.rows.length === 0
         ? 'Sin movimientos'
-        : estimated === 0
-          ? 'IVA exacto de la fuente'
-          : estimated === section.rows.length
-            ? 'IVA estimado (regla 16%)'
-            : `IVA mixto: ${section.rows.length - estimated} exactos, ${estimated} estimados`,
+        : estimated === section.rows.length
+          ? 'IVA estimado (regla 16%)'
+          : estimated + unclassified === 0
+            ? 'IVA exacto de la fuente'
+            : `IVA mixto: ${section.rows.length - estimated - unclassified} exactos, ${estimated} estimados` +
+              (unclassified ? `, ${unclassified} no clasificados` : ''),
       rows: include.detailRows
         ? section.rows.map(row => ({
             cells: columns.map(column => text(row, column.key)),
