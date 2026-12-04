@@ -94,3 +94,4 @@ repositorio se simulan: la prueba no demuestra compatibilidad con el esquema rea
 - **Base de datos:** `20261204010000_rental_tracking_start.sql` impide, con sesión, crear o confirmar periodos anteriores. El editor SQL sigue disponible para conciliación administrativa.
 - **Finanzas:** no cambia. Lo ya confirmado sigue contando; `20261204_rental_history_audit.sql` lista los históricos confirmados desde el 4 de diciembre.
 - La vista previa del servidor (`preview_rental_backfill`) aún describe meses anteriores si se llama directamente; el alta los rechaza.
+- **Resumen en Rentas:** muestra solo lo vigente: cartera activa, inicio del mes, seguimiento, confirmado, pendiente y, aparte, los anticipos y pagos iniciales confirmados en el mes. La diferencia aparece únicamente si no es cero.

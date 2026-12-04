@@ -174,6 +174,8 @@ test('cartera y puente: sin cobro por fin contractual fuera de cartera, inicio d
   assert.deepEqual(summarizeRentalPayments(payments), { expected: 1007, confirmed: 1000, pending: 7, progress: (1000 / 1007) * 100 });
   assert.equal(buildRentalBridge([], [], '2027-01-01', '2027-01-01').portfolio.amount, 0);
   const html = renderToStaticMarkup(<RentalBridgePanel bridge={bridge} initialPayments={null} />);
-  assert.match(html, /Cartera activa mensual/);
-  assert.match(html, /No disponible/);
+  for (const text of ['Cartera activa mensual', 'Sin mensualidad por inicio', 'Confirmado', 'Pendiente', 'Anticipos/pagos iniciales', 'No disponible']) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /estado activo|fin contractual|vencimiento pasado|Diferencia/);
+  const unbalanced = renderToStaticMarkup(<RentalBridgePanel bridge={{ ...bridge, difference: -7 }} initialPayments={{ count: 1, amount: 500 }} />);
+  assert.match(unbalanced, /Diferencia por revisar/);
 });
