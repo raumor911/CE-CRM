@@ -38,8 +38,12 @@ import { es } from 'date-fns/locale';
 
 import { LeadEditForm } from './modals/LeadEditForm';
 import { QuotesPanel } from './quotes/QuotesPanel';
+import { pmoQuotesEnabled } from '../pmo/context';
 import { ClosureInventoryStatus } from './ClosureInventoryStatus';
 import { getClosureOperation } from '../lib/closeOpportunity';
+
+// Módulo PMO detrás de VITE_PMO_QUOTES; se carga solo al abrir la pestaña (lector de PDF y generador pesan).
+const PmoProposalsPanel = React.lazy(() => import('./pmo/PmoProposalsPanel').then(m => ({ default: m.PmoProposalsPanel })));
 
 interface LeadDetailModalProps {
   lead: Lead;
@@ -53,7 +57,7 @@ interface LeadDetailModalProps {
 
 export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose, onUpdate, onRegularize, onLeadBudgetStale }) => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<'timeline' | 'notes' | 'documents' | 'quotes'>('timeline');
+  const [activeTab, setActiveTab] = useState<'timeline' | 'notes' | 'documents' | 'quotes' | 'pmo'>('timeline');
   const [newNote, setNewNote] = useState('');
   const [documents, setDocuments] = useState<LeadDocument[]>([]);
   const [activities, setActivities] = useState<LeadActivity[]>([]);
@@ -254,6 +258,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
     { id: 'notes', label: 'Notas', icon: MessageSquare },
     { id: 'documents', label: 'Documentos', icon: FileText },
     { id: 'quotes', label: 'Cotizaciones', icon: DollarSign },
+    ...(pmoQuotesEnabled() ? [{ id: 'pmo', label: 'Propuestas PMO', icon: FileText }] as const : []),
   ] as const;
 
   const SENTIMENTS: Lead['sentiment_label'][] = ['Entusiasta', 'Dudoso', 'Preocupado'];
@@ -891,6 +896,19 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
                     exit={{ opacity: 0, x: -20 }}
                   >
                     <QuotesPanel lead={lead} onLeadBudgetStale={onLeadBudgetStale} />
+                  </motion.div>
+                )}
+
+                {activeTab === 'pmo' && pmoQuotesEnabled() && (
+                  <motion.div
+                    key="pmo"
+                    initial={{ opacity: 0, x: 20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -20 }}
+                  >
+                    <React.Suspense fallback={<div className="py-10 flex justify-center"><Loader2 className="animate-spin text-zinc-400" /></div>}>
+                      <PmoProposalsPanel lead={lead} />
+                    </React.Suspense>
                   </motion.div>
                 )}
 
