@@ -1,8 +1,8 @@
 # Cotizaciones de proyectos PMO (ET v1.2)
 
-Rama `feat/cotizaciones-pmo`, desde `c4b40d0`. **Nada de esto está activo en ningún entorno con datos reales**: la migración
-no se aplicó en Supabase, no hay despliegue ni merge, y el módulo está apagado mientras `VITE_PMO_QUOTES` no valga `true`.
-Todas las pruebas corrieron en PostgreSQL desechable (embedded-postgres) con archivos sintéticos anonimizados.
+Desarrollado en la rama `feat/cotizaciones-pmo` (desde `c4b40d0`) y fusionado en `main` el 2026-12-08 (`654d3ef`). Raúl
+ejecutó la migración en Supabase. El módulo está apagado mientras `PMO_QUOTES` (o `VITE_PMO_QUOTES`) no valga `true` en el
+build. Las pruebas de esta entrega corrieron en PostgreSQL desechable (embedded-postgres) con archivos sintéticos anonimizados.
 
 ## Roles y revisiones
 
@@ -119,14 +119,15 @@ impresa muestra «Pendiente». Un PDF emitido siempre lleva IVA confirmado, porq
 
 1. Aplicar `supabase/migrations/20261208000000_pmo_quotes.sql` en el proyecto de pruebas (es aditiva e idempotente: puede
    correr dos veces). Crea el bucket privado `pmo-quote-pdfs`.
-2. Definir `VITE_PMO_QUOTES=true` en el build de ese entorno.
+2. Definir `PMO_QUOTES=true` (o `VITE_PMO_QUOTES=true`) en el build de ese entorno y volver a compilar: Vite la fija al compilar.
+   `vite.config.ts` expone `PMO_QUOTES` al navegador con `envPrefix`.
 3. Ejecutar el worker con las credenciales del entorno del proceso (nunca en el repositorio):
    `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… npx tsx scripts/pmo-quote-worker.ts --watch`.
 4. Probar los dos ejemplos de la ET con los originales reales; la validación visual queda a cargo del arquitecto.
 
 ## Reversión
 
-1. Normal: quitar `VITE_PMO_QUOTES` (o ponerla en `false`) y detener el worker. Los datos se conservan.
+1. Normal: quitar `PMO_QUOTES` (o ponerla en `false`) y volver a compilar, y detener el worker. Los datos se conservan.
 2. Completa, solo si no hay propuestas emitidas: `supabase/rollbacks/20261208000000_drop_pmo_quotes.sql`. Corre en una
    transacción y aborta si hay versiones emitidas. Los objetos del bucket se borran aparte, desde Storage.
 

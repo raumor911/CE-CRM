@@ -11,8 +11,8 @@ export const PmoProvider: React.FC<{ repo: PmoRepo; children: React.ReactNode }>
 );
 export const usePmo = (): PmoEnv => useContext(Ctx);
 
-/** Bandera de activación: el módulo no aparece si VITE_PMO_QUOTES no es «true». Desactivarla es la reversión normal. */
+/** Bandera de activación: el módulo no aparece si PMO_QUOTES (o VITE_PMO_QUOTES) no es «true». Desactivarla es la reversión normal. */
 export const pmoQuotesEnabled = (): boolean => {
   const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
-  return env.VITE_PMO_QUOTES === 'true';
+  return env.PMO_QUOTES === 'true' || env.VITE_PMO_QUOTES === 'true';
 };

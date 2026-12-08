@@ -7,6 +7,8 @@ export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
   return {
     plugins: [react(), tailwindcss()],
+    // Además de VITE_*, expone solo PMO_QUOTES (bandera del módulo PMO; Vercel no permitió el nombre con VITE_).
+    envPrefix: ['VITE_', 'PMO_QUOTES'],
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
     },
