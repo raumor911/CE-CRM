@@ -7,6 +7,7 @@
  *   SUPABASE_URL / SUPABASE_ANON_KEY  opcionales: si faltan, usa VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY
  * Las fuentes y el logotipo se leen de public/ (vercel.json los incluye en la función con includeFiles).
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { handleRenderRequest, type Access, type JobStatus } from '../src/pmo/renderEndpoint';
@@ -36,6 +37,37 @@ async function jobStatus(versionId: string): Promise<JobStatus | null> {
   const { data, error } = await service!.from('pmo_quote_jobs').select('status').eq('version_id', versionId).maybeSingle();
   if (error) throw new Error(`pmo_quote_jobs: ${error.message}`);
   return (data?.status as JobStatus) ?? null;
+}
+
+/**
+ * GET /api/pmo-render: diagnóstico sin datos ni secretos. Dice si el entorno está configurado y si el generador de PDF
+ * carga de verdad (renderiza un documento mínimo con la fuente estándar de pdfkit, que es lo que falló en Vercel porque
+ * el empaquetado omitió node_modules/pdfkit/js). Solo devuelve booleanos y versiones.
+ */
+export async function GET(): Promise<Response> {
+  const exists = (p: string) => { try { return fs.existsSync(p); } catch { return false; } };
+  const checks: Record<string, boolean | string> = {
+    node: process.version,
+    serviceKey: Boolean(serviceKey),
+    supabaseUrl: Boolean(url),
+    anonKey: Boolean(anon),
+    fonts: exists(path.join(PUBLIC, 'fonts/Barlow-Regular.ttf')),
+    logo: exists(path.join(PUBLIC, 'media/branding/creativos-espacios-logo.jpg')),
+    pdfkitStandardFonts: exists(path.join(process.cwd(), 'node_modules/pdfkit/js/standard-fonts/Helvetica.cjs')),
+  };
+  try {
+    const rp = await import('@react-pdf/renderer');
+    const { createElement: h } = await import('react');
+    const buf = await rp.renderToBuffer(h(rp.Document, null, h(rp.Page, null, h(rp.Text, null, 'diagnóstico'))) as never);
+    checks.render = buf.byteLength > 500;
+  } catch (e) {
+    checks.render = false;
+    checks.renderError = String((e as Error).message ?? e).slice(0, 200);
+  }
+  const ok = checks.render === true && checks.fonts === true && checks.pdfkitStandardFonts === true;
+  return new Response(JSON.stringify({ ok, ...checks }), {
+    status: ok ? 200 : 500, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  });
 }
 
 export async function POST(request: Request): Promise<Response> {

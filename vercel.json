@@ -1,6 +1,6 @@
 {
   "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
   "functions": {
-    "api/pmo-render.js": { "includeFiles": "public/{fonts,media/branding}/**" }
+    "api/pmo-render.js": { "includeFiles": "{public/fonts/**,public/media/branding/**,node_modules/pdfkit/js/**}" }
   }
 }
