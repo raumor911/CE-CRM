@@ -471,6 +471,7 @@ var init_PmoQuoteDocument = __esm({
 });
 
 // server/pmo-render.ts
+import fs from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 
@@ -601,6 +602,38 @@ async function jobStatus(versionId) {
   if (error) throw new Error(`pmo_quote_jobs: ${error.message}`);
   return data?.status ?? null;
 }
+async function GET() {
+  const exists = (p) => {
+    try {
+      return fs.existsSync(p);
+    } catch {
+      return false;
+    }
+  };
+  const checks = {
+    node: process.version,
+    serviceKey: Boolean(serviceKey),
+    supabaseUrl: Boolean(url),
+    anonKey: Boolean(anon),
+    fonts: exists(path.join(PUBLIC, "fonts/Barlow-Regular.ttf")),
+    logo: exists(path.join(PUBLIC, "media/branding/creativos-espacios-logo.jpg")),
+    pdfkitStandardFonts: exists(path.join(process.cwd(), "node_modules/pdfkit/js/standard-fonts/Helvetica.cjs"))
+  };
+  try {
+    const rp = await import("@react-pdf/renderer");
+    const { createElement: h } = await import("react");
+    const buf = await rp.renderToBuffer(h(rp.Document, null, h(rp.Page, null, h(rp.Text, null, "diagn\xF3stico"))));
+    checks.render = buf.byteLength > 500;
+  } catch (e) {
+    checks.render = false;
+    checks.renderError = String(e.message ?? e).slice(0, 200);
+  }
+  const ok = checks.render === true && checks.fonts === true && checks.pdfkitStandardFonts === true;
+  return new Response(JSON.stringify({ ok, ...checks }), {
+    status: ok ? 200 : 500,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+  });
+}
 async function POST(request) {
   try {
     return await handleRenderRequest(request, {
@@ -619,5 +652,6 @@ async function POST(request) {
   }
 }
 export {
+  GET,
   POST
 };

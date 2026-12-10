@@ -103,6 +103,27 @@ test('api/pmo-render.js está al día con server/pmo-render.ts', async () => {
   assert.equal(readFileSync(path.join(ROOT, 'api/pmo-render.js'), 'utf8'), await bundle('pmo-render'), 'corre npm run build:api');
 });
 
+test('api/pmo-render.js GET: diagnóstico del generador (carga react-pdf con la fuente estándar) sin exponer secretos', async () => {
+  const saved = { ...process.env };
+  try {
+    Object.assign(process.env, { SUPABASE_URL: 'http://x', SUPABASE_SERVICE_ROLE_KEY: 'llave-secreta-123', SUPABASE_ANON_KEY: 'anon-secreta', PMO_PUBLIC_DIR: PUBLIC });
+    const mod = await import(`${pathToFileURL(path.join(ROOT, 'api/pmo-render.js')).href}?diagnostico`);
+    const r: Response = await mod.GET();
+    const text = await r.text();
+    const body = JSON.parse(text);
+    assert.equal(r.status, 200, text);
+    assert.deepEqual([body.ok, body.render, body.fonts, body.logo, body.pdfkitStandardFonts, body.serviceKey], [true, true, true, true, true, true]);
+    assert.ok(!text.includes('secreta'), 'no devuelve valores de variables');
+  } finally { process.env = saved; }
+});
+
+test('vercel.json incluye en la función los archivos que Vercel no detecta (fuentes de pdfkit, fuentes y logotipo)', () => {
+  const cfg = JSON.parse(readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+  const inc: string = cfg.functions['api/pmo-render.js'].includeFiles;
+  for (const g of ['node_modules/pdfkit/js/**', 'public/fonts/**', 'public/media/branding/**']) assert.ok(inc.includes(g), g);
+  assert.ok(cfg.rewrites[0].source.includes('api/'), 'las rutas /api no se reescriben a index.html');
+});
+
 /** Supabase simulado por HTTP: lo justo para que el archivo desplegado hable con él como con el real. */
 async function fakeSupabase() {
   const q = fakeQueue([V1]);
