@@ -123,7 +123,7 @@ export const PmoProposalsPanel: React.FC<Props> = ({ lead }) => {
                       <td className="text-right">
                         <div className="flex justify-end gap-1">
                           {v.job?.status === 'fallido' ? (
-                            <button type="button" onClick={() => act(`job-${v.id}`, async () => { await repo.retryJob(v.id); })}
+                            <button type="button" onClick={() => act(`job-${v.id}`, async () => { await repo.retryJob(v.id); await repo.requestRender?.(v.id); })}
                               className="px-2 py-1 rounded bg-rose-50 text-rose-700 font-bold flex items-center gap-1"><RotateCcw size={12} />Reintentar PDF</button>
                           ) : null}
                           <button type="button" onClick={() => setReview({ versionId: v.id })} className="px-2 py-1 rounded bg-zinc-100 font-bold flex items-center gap-1">
