@@ -39,8 +39,12 @@ Se trabajó con una sola sesión de Claude, que ejecutó en secuencia los tres r
    partidas; más de $0.10 bloquea la emisión y no se asigna folio (`reconcile_tolerance_cents` en `pmo_quote_limits`). El
    ajuste de ±1 centavo, con motivo, es opcional para igualar el subtotal impreso. El IVA requiere confirmación explícita.
 8. **Emisión**: asigna folio de la serie `PMO-000001…`, independiente de las series de venta y renta. La versión queda
-   congelada (trigger de inmutabilidad) y se encola el PDF. El worker (`scripts/pmo-quote-worker.ts`, service_role) lo
-   genera, lo sube al bucket privado `pmo-quote-pdfs` y registra su SHA-256. La descarga verifica la huella.
+   congelada (trigger de inmutabilidad) y se encola el PDF. En ese momento la pantalla llama a la función de Vercel
+   `POST /api/pmo-render` (decisión de Raúl, 2026-12-10), que con la sesión del usuario y service_role genera el PDF desde
+   la versión congelada, lo sube al bucket privado `pmo-quote-pdfs` y registra su SHA-256; tarda segundos, sin worker
+   encendido. Mientras la versión siga «PDF pendiente», la pantalla repite la petición cada ~30 s. Si el generador no está
+   configurado, lo dice en vez de girar sin fin; el trabajo queda en cola. `scripts/pmo-quote-worker.ts` queda como
+   respaldo con la misma lógica. La descarga verifica la huella.
 9. **Historial**: revisiones R2, R3… del mismo folio; duplicar como propuesta nueva; reanálisis como versión candidata que no
    pisa el borrador hasta aceptarlo; reintento de PDF fallido.
 
@@ -54,7 +58,7 @@ logs, cachés ni IndexedDB. Storage solo contiene los PDF emitidos (`<lead>/<quo
 | Migración / reversión | `supabase/migrations/20261208000000_pmo_quotes.sql`, `supabase/rollbacks/20261208000000_drop_pmo_quotes.sql` |
 | Dominio | `src/pmo/` (`money`, `types`, `extract`, `pdfSource`, `repo`, `importSession`, `worker`, `context`, `pdf/`) |
 | Interfaz | `src/components/pmo/` (`PmoProposalsPanel`, `PmoImportDialog`, `PmoReview`, `PmoSourceViewer`); pestaña «Propuestas PMO» en `LeadDetailModal` detrás de la bandera, con carga diferida |
-| Worker | `scripts/pmo-quote-worker.ts` |
+| Generador de PDF | `server/pmo-render.ts` → `api/pmo-render.js` (empaquetado con `npm run build:api`, versionado; no editar a mano), `src/pmo/renderEndpoint.ts`, `src/pmo/workerSupabase.ts`; respaldo `scripts/pmo-quote-worker.ts` |
 | Pruebas | `tests/pmoExtract.test.ts`, `tests/db/pmoQuotes.db.mjs`, `tests/db/pmoSession.db.ts`, `tests/helpers/pmo*`, `tests/fixtures/pmo/` |
 
 ## Resultados por criterio de aceptación
@@ -88,6 +92,7 @@ real en el navegador contra PostgreSQL desechable (banco local, no versionado).
 | Sesión A (73 páginas, con base) / sesión B (reanudación, 127 páginas) | 235 ms / 765 ms |
 | Reanudación en la interfaz (106 páginas restantes de 121, con base) | 2.8 s |
 | PDF de 15 / 9 partidas | 121 / 77 ms |
+| `/api/pmo-render` con PostgreSQL de prueba (versión de 15 partidas) | 61 ms |
 | PDF de 2,129 partidas | ~67 s, 169 páginas, 1.36 MB (el lease del worker es de 600 s) |
 | Límites (`pmo_quote_limits`) | 50 MiB, 200 páginas, 5,000 partidas, 600 renglones por página, lotes de 5 páginas |
 
@@ -121,8 +126,11 @@ impresa muestra «Pendiente». Un PDF emitido siempre lleva IVA confirmado, porq
    correr dos veces). Crea el bucket privado `pmo-quote-pdfs`.
 2. Definir `PMO_QUOTES=true` (o `VITE_PMO_QUOTES=true`) en el build de ese entorno y volver a compilar: Vite la fija al compilar.
    `vite.config.ts` expone `PMO_QUOTES` al navegador con `envPrefix`.
-3. Ejecutar el worker con las credenciales del entorno del proceso (nunca en el repositorio):
-   `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… npx tsx scripts/pmo-quote-worker.ts --watch`.
+3. En Vercel, agregar la variable de servidor `SUPABASE_SERVICE_ROLE_KEY` (sin prefijo `VITE_`: nunca llega al navegador) y
+   volver a desplegar. La función usa `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` si no hay `SUPABASE_URL` /
+   `SUPABASE_ANON_KEY`. Sin la llave, la pantalla avisa que el generador no está configurado. Los PDF que se quedaron en cola
+   se generan al abrir la propuesta. Respaldo, para vaciar la cola a mano:
+   `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… npx tsx scripts/pmo-quote-worker.ts`.
 4. Probar los dos ejemplos de la ET con los originales reales; la validación visual queda a cargo del arquitecto.
 
 ## Reversión
@@ -137,4 +145,6 @@ impresa muestra «Pendiente». Un PDF emitido siempre lleva IVA confirmado, porq
   son un mínimo de presentación: después de PMO-999999 sigue PMO-1000000 (probado).
 - Quién puede emitir (hoy, cualquiera con acceso de escritura al expediente).
 - Etapas PMO habilitadas para cargar o emitir (hoy, cualquier `pmo_stage` no nulo y expediente no archivado).
-- Dónde corre el worker de PDF.
+- ~~Dónde corre el worker de PDF~~: función de Vercel `/api/pmo-render` (Raúl, 2026-12-10). Una propuesta muy grande
+  (~2,000 partidas, ~67 s) puede exceder el tiempo máximo de la función según el plan de Vercel; en ese caso el trabajo vuelve
+  a la cola al vencer su lease (330 s) y se genera con el worker de respaldo.

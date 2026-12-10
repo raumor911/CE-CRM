@@ -45,7 +45,15 @@ export interface PmoRepo {
   getJob(versionId: string): Promise<JobRow | null>;
   downloadPdf(path: string): Promise<Uint8Array>;
   listAudit(versionId: string): Promise<AuditRow[]>;
+  /** Pide al servidor (/api/pmo-render) que genere ya el PDF de una versión emitida. Opcional: sin él, espera la cola. */
+  requestRender?(versionId: string): Promise<RenderRequestResult>;
 }
+
+/** ok: el servidor atendió (status del trabajo); unavailable: no hay generador en este entorno (404/503); error: otro fallo. */
+export type RenderRequestResult =
+  | { kind: 'ok'; status: JobRow['status'] | null }
+  | { kind: 'unavailable'; message: string }
+  | { kind: 'error'; message: string };
 
 const mapError = (e: { code?: string; message?: string } | null | undefined): PmoError => {
   const msg = e?.message ?? 'Error desconocido';
@@ -124,6 +132,25 @@ export const supabasePmoRepo: PmoRepo = {
   duplicate: (versionId, newQuoteId, newVersionId, operationId) =>
     rpc('pmo_quote_duplicate', { p_version_id: versionId, p_new_quote_id: newQuoteId, p_new_version_id: newVersionId, p_operation_id: operationId }),
   retryJob: versionId => rpc('pmo_quote_retry_job', { p_version_id: versionId }),
+  async requestRender(versionId) {
+    const token = (await supabase.auth.getSession()).data.session?.access_token;
+    if (!token) return { kind: 'error', message: 'Inicia sesión para generar el PDF.' };
+    let res: Response;
+    try {
+      res = await fetch('/api/pmo-render', {
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ versionId }),
+      });
+    } catch (e) {
+      return { kind: 'error', message: (e as Error).message || 'Sin conexión con el servidor.' };
+    }
+    const body = (res.headers.get('content-type') ?? '').includes('json') ? await res.json().catch(() => ({})) : {};
+    if (res.ok && 'status' in body) return { kind: 'ok', status: body.status ?? null };
+    // 404 sin JSON: la función no existe en este entorno (p. ej. vite dev). 503: falta la llave de servicio.
+    if (res.status === 503 || (res.status === 404 && !('error' in body)) || (res.ok && !('status' in body))) {
+      return { kind: 'unavailable', message: body.error ?? 'El generador de PDF no está disponible en este entorno.' };
+    }
+    return { kind: 'error', message: body.error ?? `El servidor respondió ${res.status}.` };
+  },
   async getJob(versionId) {
     const { data, error } = await supabase.from('pmo_quote_jobs')
       .select('id, version_id, status, attempts, max_attempts, last_error, next_attempt_at, output_path, completed_at')

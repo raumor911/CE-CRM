@@ -111,19 +111,54 @@ export const PmoReview: React.FC<Props> = ({ versionId, localPdf, onClose, onCha
 
   useEffect(() => { load().catch(e => setError((e as Error).message)); }, [load]);
 
-  // Mientras el PDF está en proceso, se consulta su estado.
+  // Al quedar la versión en «PDF pendiente» (recién emitida o abierta así), se pide al servidor que lo genere ya
+  // (/api/pmo-render) y se consulta el estado mientras tanto. Si no hay generador en este entorno, se dice en vez de
+  // girar sin fin; el trabajo sigue en la cola y lo toma el worker cuando exista.
+  const [renderNote, setRenderNote] = useState<string | null>(null);
+  const onChangedRef = useRef(onChanged);
+  onChangedRef.current = onChanged;
   useEffect(() => {
-    if (v?.status !== 'pdf_pendiente') return;
+    if (v?.status !== 'pdf_pendiente') { setRenderNote(null); return; }
+    const id = v.id;
+    let alive = true;
+    let kicking = false;
+    let unavailable = false;
+    const finish = (ver: VersionJson) => {
+      if (!alive) return;
+      setV(ver);
+      if (ver.status === 'emitida') setNotice(`PDF de ${ver.folio ?? 'la propuesta'}, revisión ${ver.revision}, listo para descargar.`);
+      onChangedRef.current?.();
+    };
+    const check = async () => {
+      const ver = await repo.getVersion(id).catch(() => null);
+      if (!alive) return true;
+      if (ver && ver.status !== 'pdf_pendiente') { finish(ver); return true; }
+      const job = await repo.getJob(id).catch(() => null);
+      if (alive && job?.status === 'fallido') setError(`El PDF no se pudo generar tras ${job.attempts} intentos: ${job.last_error ?? ''}. El folio se conserva; puedes reintentar.`);
+      return false;
+    };
+    const kick = async () => {
+      if (!repo.requestRender || kicking || unavailable) return;
+      kicking = true;
+      const r = await repo.requestRender(id)
+        .catch((e: unknown) => ({ kind: 'error' as const, message: (e as Error)?.message || 'sin respuesta' }))
+        .finally(() => { kicking = false; });
+      if (!alive) return;
+      if (r.kind === 'unavailable') {
+        unavailable = true;
+        setRenderNote(`${r.message} El folio ya quedó asignado; el PDF se generará en cuanto el generador esté disponible.`);
+      } else if (r.kind === 'error') setRenderNote(`Todavía no se genera el PDF (${r.message}). Se reintentará.`);
+      else { setRenderNote(null); if (r.status === 'completado' || r.status === 'fallido') await check(); }
+    };
+    void kick();
+    let ticks = 0;
     const t = setInterval(async () => {
-      const ver = await repo.getVersion(v.id).catch(() => null);
-      if (ver && ver.status !== 'pdf_pendiente') { setV(ver); onChanged?.(); }
-      else {
-        const job = await repo.getJob(v.id).catch(() => null);
-        if (job?.status === 'fallido') setError(`El PDF no se pudo generar tras ${job.attempts} intentos: ${job.last_error ?? ''}. El folio se conserva; puedes reintentar.`);
-      }
+      if (await check()) return;
+      // Reintento de la petición cada ~30 s: cubre esperas por reintento con espera creciente o un corte de la función.
+      if (++ticks % 12 === 0) void kick();
     }, 2500);
-    return () => clearInterval(t);
-  }, [v?.status, v?.id, repo, onChanged]);
+    return () => { alive = false; clearInterval(t); };
+  }, [v?.status, v?.id, repo]);
 
   const editable = v?.status === 'borrador' || v?.status === 'candidata';
   const dirty = useMemo(() => {
@@ -451,7 +486,9 @@ export const PmoReview: React.FC<Props> = ({ versionId, localPdf, onClose, onCha
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               {v.status === 'emitida' ? <Action onClick={download} busy={busy === 'download'} icon={<Download size={14} />} primary>Descargar PDF</Action> : null}
-              {v.status === 'pdf_pendiente' ? <p className="text-xs text-zinc-600 flex items-center gap-2"><Loader2 size={14} className="animate-spin" />Generando el PDF con la versión congelada…</p> : null}
+              {v.status === 'pdf_pendiente' ? (renderNote
+                ? <p className="text-xs text-amber-700 flex items-center gap-2" data-testid="pmo-render-note"><AlertCircle size={14} />{renderNote}</p>
+                : <p className="text-xs text-zinc-600 flex items-center gap-2"><Loader2 size={14} className="animate-spin" />Generando el PDF con la versión congelada…</p>) : null}
               {v.status === 'emitida' && v.pdf_sha256 ? <p className="text-[11px] text-zinc-500 flex items-center gap-1"><ShieldCheck size={12} />SHA-256 {v.pdf_sha256.slice(0, 16)}…</p> : null}
             </div>
           )}

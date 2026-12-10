@@ -17,6 +17,7 @@ import { buildPdf, corruptPdf } from '../fixtures/pmo/pdfWriter';
 import { ImportSession, type FileLike, type SessionDeps } from '../../src/pmo/importSession';
 import { processNextJob, type WorkerPort } from '../../src/pmo/worker';
 import { renderPmoPdf } from '../../src/pmo/pdf/renderPmo';
+import { handleRenderRequest, type RenderEndpointDeps } from '../../src/pmo/renderEndpoint';
 import { sha256Hex } from '../../src/pmo/pdfSource';
 import type { PmoRepo } from '../../src/pmo/repo';
 import type { VersionJson } from '../../src/pmo/types';
@@ -189,6 +190,37 @@ try {
     const r3 = await ownerRepo.issue(dup.id, crypto.randomUUID(), dup.lock_version);
     assert.equal(r3.folio, 'PMO-000003');
     assert.equal((await processNextJob(port, render, 'w-test')).kind, 'done');
+  });
+
+  await test('/api/pmo-render: al emitir, la función genera el PDF al momento; sin sesión o sin acceso no lo dispara', async () => {
+    const rev = await ownerRepo.startRevision(aulas.quoteId, crypto.randomUUID(), crypto.randomUUID());
+    const r = await ownerRepo.issue(rev.id, crypto.randomUUID(), rev.lock_version);
+    assert.deepEqual([r.folio, r.revision], ['PMO-000001', 3]);
+    const conns: Record<string, any> = { owner: ownerConn, outsider: await as(OUTSIDER) };
+    const deps: RenderEndpointDeps = {
+      port, render, workerId: 'vercel-test',
+      // Igual que en producción: el token identifica al usuario y la RLS decide si ve el trabajo de esa versión.
+      authorize: async (token, id) => {
+        const c = conns[token];
+        if (!c) return 'unauthenticated';
+        return (await c.query('SELECT 1 FROM public.pmo_quote_jobs WHERE version_id = $1', [id])).rowCount ? 'ok' : 'not_found';
+      },
+      jobStatus: async id => (await workerConn.query('SELECT status FROM public.pmo_quote_jobs WHERE version_id = $1', [id])).rows[0]?.status ?? null,
+    };
+    const call = (token: string) => handleRenderRequest(new Request('http://x/api/pmo-render', {
+      method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ versionId: rev.id }),
+    }), deps);
+    assert.equal((await call('caducado')).status, 401);
+    assert.equal((await call('outsider')).status, 404);
+    assert.equal(await deps.jobStatus(rev.id), 'pendiente', 'sin acceso no se procesa nada');
+    const t0 = Date.now();
+    const res = await call('owner');
+    measurements.api_render_ms = Date.now() - t0;
+    assert.deepEqual(await res.json(), { status: 'completado', processed: 1 });
+    const issued = await ownerRepo.getVersion(rev.id);
+    assert.equal(issued.status, 'emitida');
+    assert.equal(await sha256Hex(await readerRepo.downloadPdf(issued.pdf_path!)), issued.pdf_sha256);
+    assert.deepEqual(await (await call('owner')).json(), { status: 'completado', processed: 0 }, 'repetir la llamada no vuelve a generar');
   });
 
   let foreignVersion = '';
