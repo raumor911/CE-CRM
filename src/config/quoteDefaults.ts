@@ -29,8 +29,13 @@ export const DEFAULT_RENTAL_DOCUMENTS =
   'Acta constitutiva (persona moral), poder notarial, INE del representante legal, comprobante de domicilio y RFC para facturación. ' +
   'También 3 referencias comerciales y 3 contactos dentro de la empresa. Se requiere contrato firmado por ambas partes.';
 
-/** Términos por defecto; el vendedor puede editarlos en cada cotización y lo escrito queda guardado con ella. */
-export function defaultTerms(type: QuoteType, validityDays: number, downPaymentPct: number | null): string[] {
+/**
+ * Términos por defecto; el vendedor puede editarlos en cada cotización y lo escrito queda guardado con ella.
+ * `rentalTermMonths`: renta por plazo, con mensualidades por adelantado (decisión de Raúl del 2026-12-10).
+ */
+export function defaultTerms(
+  type: QuoteType, validityDays: number, downPaymentPct: number | null, rentalTermMonths: number | null = null,
+): string[] {
   const days = (n: number) => (n === 1 ? '1 día' : `${n} días`);
   if (type === 'sale') {
     const pct = downPaymentPct ?? 70;
@@ -43,9 +48,12 @@ export function defaultTerms(type: QuoteType, validityDays: number, downPaymentP
       'En caso de devolución de la compra se aplica un cargo del 15 % sobre el anticipo, por costos de operación de la gestión.',
     ];
   }
+  const months = (n: number) => (n === 1 ? '1 mes' : `${n} meses`);
   return [
     'Precios más IVA. El depósito en garantía no causa IVA.',
-    'Pago por adelantado del 100 %.',
+    rentalTermMonths
+      ? `Plazo de renta de ${months(rentalTermMonths)}. Cada mensualidad se paga por adelantado; el primer pago incluye la logística y el depósito en garantía.`
+      : 'Pago por adelantado del 100 %.',
     'Entrega en 4 días hábiles aproximadamente.',
     'Las maniobras de descarga en sitio están incluidas (libre de maniobras y a ras de piso).',
     `Esta cotización tiene vigencia de ${days(validityDays)} a partir de la fecha indicada.`,

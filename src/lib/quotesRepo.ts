@@ -36,6 +36,18 @@ export interface QuotesRepo {
 const sortItems = (q: Quote): Quote => ({ ...q, items: [...(q.items ?? [])].sort((a, b) => a.position - b.position) });
 
 /**
+ * Una base sin la migración de renta por plazo ignora el campo y guarda la cotización como mensual. Se avisa en lugar de
+ * dejar que el PDF salga con un total que no es el del plazo.
+ */
+function assertTermSaved(input: CreateQuoteInput, saved: Quote): void {
+  const asked = input.quote_type === 'rental' ? input.rental_term_months ?? null : null;
+  if (asked !== null && saved.rental_term_months !== asked) {
+    throw new Error(`La cotización ${saved.folio} se guardó como renta mensual: falta aplicar en Supabase la migración de renta por plazo `
+      + '(20261210000000_quotes_rental_term.sql). Aplícala y vuelve a editarla.');
+  }
+}
+
+/**
  * Deja rastro en el expediente del lead. Es "al mejor esfuerzo": el esquema de lead_activities no está en las
  * migraciones del repo, así que un fallo aquí nunca debe impedir guardar o actualizar la cotización.
  */
@@ -83,6 +95,7 @@ export const supabaseQuotesRepo: QuotesRepo = {
     const { data, error } = await supabase.rpc('create_quote', { p_quote: quote, p_items: items });
     if (error) throw error;
     const created = await fetchQuote(data as string);
+    assertTermSaved(input, created);
     await logLeadActivity(created.lead_id, `Cotización ${created.folio} creada (${created.quote_type === 'sale' ? 'venta' : 'renta'}).`);
     return created;
   },
@@ -94,6 +107,7 @@ export const supabaseQuotesRepo: QuotesRepo = {
     });
     if (error) throw error;
     const updated = await fetchQuote(id);
+    assertTermSaved(input, updated);
     await logLeadActivity(updated.lead_id, `Cotización ${updated.folio} editada (revisión ${updated.revision}).`);
     return updated;
   },

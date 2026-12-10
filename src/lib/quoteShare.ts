@@ -1,6 +1,6 @@
 import type { Quote } from '../types';
 import { QuoteIssuer } from '../config/quoteDefaults';
-import { formatIsoDate, formatMoney } from './quoteMath';
+import { formatIsoDate, formatMoney, formatMonths, rentalTermPlan } from './quoteMath';
 
 /**
  * Número listo para wa.me (solo dígitos, con lada de país), o null si no alcanza para marcar.
@@ -31,10 +31,15 @@ export function buildShareMessage(quote: Quote): string {
   const total = quote.total_with_deposit ?? quote.total;
   const totalLabel = quote.total_with_deposit !== null ? 'Total con depósito en garantía' : 'Total con IVA';
   const name = firstName(quote.customer_name);
+  const plan = quote.quote_type === 'rental' ? rentalTermPlan(quote) : null;
   return [
     `Hola${name ? ` ${name}` : ''}, te comparto la cotización ${quote.folio} de ${kind} de contenedores de ${QuoteIssuer.companyName}.`,
     '',
-    `${totalLabel}: ${formatMoney(total)} MXN`,
+    plan ? `Plazo de renta: ${formatMonths(plan.months)}.` : '',
+    `${plan ? `${totalLabel} por el plazo` : totalLabel}: ${formatMoney(total)} MXN`,
+    plan && plan.later_payments > 0
+      ? `Primer pago: ${formatMoney(plan.first_payment)} MXN; después, ${formatMoney(plan.monthly_payment)} MXN por mes con IVA.`
+      : '',
     `Vigente hasta el ${formatIsoDate(quote.valid_until)}.`,
     '',
     'Te adjunto el PDF con el detalle. Quedo al pendiente de cualquier duda.',

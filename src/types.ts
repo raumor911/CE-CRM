@@ -375,6 +375,8 @@ export interface Quote {
   security_deposit: number | null;
   total_with_deposit: number | null;
   down_payment_pct: number | null; // venta: % de anticipo
+  /** Renta por plazo: meses contratados. Null = renta mensual (o venta). Los contenedores guardan su precio por mes. */
+  rental_term_months: number | null;
   terms: string[];
   required_documents: string | null;
   seller_name: string;
@@ -408,6 +410,7 @@ export interface CreateQuoteInput {
   tax_rate: number;
   security_deposit?: number | null;
   down_payment_pct?: number | null;
+  rental_term_months?: number | null;
   terms: string[];
   required_documents?: string | null;
   seller_name: string;

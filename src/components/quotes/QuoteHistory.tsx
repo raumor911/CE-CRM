@@ -3,7 +3,7 @@ import { AlertCircle, Eye, Loader2, RefreshCw, Search } from 'lucide-react';
 import type { Quote, QuoteStatus, QuoteType } from '../../types';
 import { QUOTE_TYPE_LABEL } from '../../config/quoteDefaults';
 import { QUOTE_HISTORY_LIMIT, useQuoteHistory } from '../../hooks/useQuoteHistory';
-import { STATUS_LABEL, formatMoney, isQuoteExpired, quoteMatchesQuery, summarizeProducts } from '../../lib/quoteMath';
+import { STATUS_LABEL, formatMoney, isQuoteExpired, quoteMatchesQuery, summarizeProducts, formatMonths } from '../../lib/quoteMath';
 import { cn, formatDateTime } from '../../lib/utils';
 import { QuotePdfPreview } from './QuotePdfPreview';
 
@@ -116,7 +116,9 @@ export const QuoteHistory: React.FC = () => {
                     </td>
                     <td className="p-3 text-zinc-700">
                       {summarizeProducts(q.items) || '—'}
-                      <p className="text-xs text-zinc-500 tabular-nums mt-0.5">{formatMoney(q.total_with_deposit ?? q.total)}</p>
+                      <p className="text-xs text-zinc-500 tabular-nums mt-0.5">
+                        {formatMoney(q.total_with_deposit ?? q.total)}{q.rental_term_months ? ` · ${formatMonths(q.rental_term_months)}` : ''}
+                      </p>
                     </td>
                     <td className="p-3 text-zinc-700">{q.delivery_location || <span className="text-zinc-400">Sin destino</span>}</td>
                     <td className="p-3 text-zinc-700 tabular-nums whitespace-nowrap">{formatDateTime(q.created_at)}</td>

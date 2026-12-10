@@ -5,7 +5,7 @@ import { QUOTE_TYPE_LABEL } from '../../config/quoteDefaults';
 import { useLeadQuotes } from '../../hooks/useLeadQuotes';
 import { useQuotePricing } from '../../hooks/useQuotePricing';
 import { budgetNotice, type BudgetNotice } from '../../lib/quoteBudget';
-import { STATUS_LABEL, canEdit, formatIsoDate, formatMoney, isQuoteExpired, nextStatuses } from '../../lib/quoteMath';
+import { STATUS_LABEL, canEdit, formatIsoDate, formatMoney, isQuoteExpired, nextStatuses, formatMonths } from '../../lib/quoteMath';
 import { cn } from '../../lib/utils';
 import { QuoteBuilderModal } from './QuoteBuilderModal';
 import { QuotePdfPreview } from './QuotePdfPreview';
@@ -136,7 +136,10 @@ export const QuotesPanel: React.FC<QuotesPanelProps> = ({ lead, onLeadBudgetStal
                   </div>
                   <div className="text-right">
                     <p className="text-lg font-black text-zinc-900 tabular-nums">{formatMoney(total)}</p>
-                    <p className="text-[11px] text-zinc-500">{q.total_with_deposit !== null ? 'Total con depósito' : 'Total con IVA'}</p>
+                    <p className="text-[11px] text-zinc-500">
+                      {q.total_with_deposit !== null ? 'Total con depósito' : 'Total con IVA'}
+                      {q.rental_term_months ? ` · plazo de ${formatMonths(q.rental_term_months)}` : ''}
+                    </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">

@@ -101,7 +101,8 @@ export function createMemoryQuotesRepo(initialBudgets: Record<string, number> = 
       folio = formatFolio(s, s.last_number);
     }
     const items: QuoteItem[] = input.items.map((it, i) => ({ ...it, id: uid('qi'), position: i + 1, line_subtotal: 0 }));
-    const t = calculateTotals(items, input.tax_rate, input.quote_type === 'rental' ? input.security_deposit ?? 0 : 0);
+    const term = input.quote_type === 'rental' ? input.rental_term_months ?? null : null;
+    const t = calculateTotals(items, input.tax_rate, input.quote_type === 'rental' ? input.security_deposit ?? 0 : 0, term);
     items.forEach((it, i) => { it.line_subtotal = t.lines[i]; });
     const ts = nowIso();
     return {
@@ -113,7 +114,7 @@ export function createMemoryQuotesRepo(initialBudgets: Record<string, number> = 
       tax_rate: input.tax_rate, subtotal: t.subtotal, tax_total: t.tax_total, total: t.total,
       security_deposit: input.quote_type === 'rental' ? t.security_deposit : null,
       total_with_deposit: input.quote_type === 'rental' ? t.total_with_deposit : null,
-      down_payment_pct: input.down_payment_pct ?? null, terms: input.terms, required_documents: input.required_documents ?? null,
+      down_payment_pct: input.down_payment_pct ?? null, rental_term_months: term, terms: input.terms, required_documents: input.required_documents ?? null,
       seller_name: input.seller_name, seller_phone: input.seller_phone ?? null, seller_whatsapp: input.seller_whatsapp ?? null,
       seller_email: input.seller_email ?? null, notes: input.notes ?? null, created_by: null,
       created_at: existing?.created_at ?? ts, updated_at: ts,
