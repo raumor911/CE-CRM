@@ -24,14 +24,25 @@ export interface QuoteTotals {
   total_with_deposit: number;
 }
 
-/** El IVA se calcula sobre el subtotal. El depósito en garantía no causa IVA y se suma después. */
+/** Plazo de renta válido: meses enteros de 1 a 120. Lo mismo exige el servidor (quote_rental_term). */
+export const MAX_RENTAL_TERM_MONTHS = 120;
+export const isValidRentalTerm = (months: number): boolean =>
+  Number.isInteger(months) && months >= 1 && months <= MAX_RENTAL_TERM_MONTHS;
+
+/**
+ * El IVA se calcula sobre el subtotal. El depósito en garantía no causa IVA y se suma después.
+ * Renta por plazo (`termMonths`): los contenedores se cobran por cada mes; flete, maniobras y otros conceptos, una vez.
+ * `lines` es siempre cantidad × precio (en renta, un mes): así se guarda cada renglón.
+ */
 export function calculateTotals(
-  items: Array<{ quantity: number; unit_price: number }>,
+  items: Array<{ quantity: number; unit_price: number; kind?: QuoteItem['kind'] }>,
   taxRate: number,
   securityDeposit = 0,
+  termMonths: number | null = null,
 ): QuoteTotals {
   const lineCents = items.map(i => Math.round(i.quantity * toCents(i.unit_price)));
-  const subtotalCents = lineCents.reduce((a, b) => a + b, 0);
+  const months = termMonths ?? 1;
+  const subtotalCents = lineCents.reduce((a, c, idx) => a + c * (items[idx].kind === 'container' ? months : 1), 0);
   const taxCents = Math.round(subtotalCents * taxRate);
   const totalCents = subtotalCents + taxCents;
   const depositCents = toCents(securityDeposit);
@@ -44,6 +55,49 @@ export function calculateTotals(
     total_with_deposit: fromCents(totalCents + depositCents),
   };
 }
+
+export interface RentalTermPlan {
+  months: number;
+  /** Renta de un mes de todos los contenedores, sin IVA. */
+  monthly_rent: number;
+  /** Renta de un mes de todos los contenedores, con IVA. */
+  monthly_payment: number;
+  /** Renta de todo el plazo, sin IVA. */
+  term_rent: number;
+  /** Mes 1 + servicios + depósito. Absorbe el redondeo del IVA para que los pagos sumen el total con depósito. */
+  first_payment: number;
+  /** Pagos iguales del mes 2 al último (0 si el plazo es de un mes). */
+  later_payments: number;
+}
+
+/**
+ * Calendario de pagos de una renta por plazo, con mensualidades por adelantado (decisión de Raúl del 2026-12-10).
+ * Parte de los totales guardados: el primer pago es el total con depósito menos las mensualidades restantes.
+ */
+export function rentalTermPlan(
+  quote: Pick<Quote, 'rental_term_months' | 'tax_rate' | 'total' | 'security_deposit' | 'total_with_deposit'> & {
+    items: Array<Pick<QuoteItem, 'kind' | 'quantity' | 'unit_price'>>;
+  },
+): RentalTermPlan | null {
+  const months = quote.rental_term_months;
+  if (!months) return null;
+  const rentCents = quote.items
+    .filter(i => i.kind === 'container')
+    .reduce((a, i) => a + Math.round(i.quantity * toCents(Number(i.unit_price))), 0);
+  const paymentCents = rentCents + Math.round(rentCents * Number(quote.tax_rate));
+  const grandCents = toCents(Number(quote.total_with_deposit ?? quote.total));
+  return {
+    months,
+    monthly_rent: fromCents(rentCents),
+    monthly_payment: fromCents(paymentCents),
+    term_rent: fromCents(rentCents * months),
+    first_payment: fromCents(grandCents - paymentCents * (months - 1)),
+    later_payments: months - 1,
+  };
+}
+
+/** "1 mes", "6 meses". */
+export const formatMonths = (n: number): string => (n === 1 ? '1 mes' : `${n} meses`);
 
 /** Reparte el total entre anticipo y saldo; el saldo absorbe el redondeo para que la suma sea exacta. */
 export function splitDownPayment(total: number, pct: number): { down: number; balance: number } {
@@ -201,6 +255,10 @@ export function validateQuoteInput(input: CreateQuoteInput): string[] {
   if (!(input.validity_days > 0)) errors.push('La vigencia debe ser de al menos un día.');
   if (!(input.tax_rate >= 0 && input.tax_rate < 1)) errors.push('La tasa de IVA debe estar entre 0 y 1.');
   if (input.quote_type === 'rental' && (input.security_deposit ?? 0) < 0) errors.push('El depósito en garantía no puede ser negativo.');
+  if (input.rental_term_months != null) {
+    if (input.quote_type !== 'rental') errors.push('El plazo en meses solo aplica a cotizaciones de renta.');
+    else if (!isValidRentalTerm(input.rental_term_months)) errors.push(`El plazo debe ser un número entero de meses entre 1 y ${MAX_RENTAL_TERM_MONTHS}.`);
+  }
   return errors;
 }
 

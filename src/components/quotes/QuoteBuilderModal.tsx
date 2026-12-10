@@ -5,7 +5,10 @@ import type { ContainerPrice, CreateQuoteInput, Lead, Quote, QuoteItem, QuoteTyp
 import {
   DEFAULT_RENTAL_DOCUMENTS, QUOTE_TYPE_LABEL, QuoteSellerDefaults, QuoteTypeDefaults, TAX_RATE, defaultTerms,
 } from '../../config/quoteDefaults';
-import { addDaysIso, calculateTotals, formatIsoDate, formatMoney, priceInMxn, todayIso, validateQuoteInput } from '../../lib/quoteMath';
+import {
+  MAX_RENTAL_TERM_MONTHS, addDaysIso, calculateTotals, formatIsoDate, formatMoney, formatMonths, isValidRentalTerm, priceInMxn,
+  rentalTermPlan, todayIso, validateQuoteInput,
+} from '../../lib/quoteMath';
 import type { useQuotePricing } from '../../hooks/useQuotePricing';
 import { cn } from '../../lib/utils';
 
@@ -77,6 +80,9 @@ export const QuoteBuilderModal: React.FC<Props> = ({ lead, pricing, duplicateOf,
   });
   const [validityDays, setValidityDays] = useState(String(source?.validity_days ?? QuoteTypeDefaults[initialType].validityDays));
   const [downPct, setDownPct] = useState(String(source?.down_payment_pct ?? QuoteTypeDefaults.sale.downPaymentPct));
+  // Renta: mensual (precio por mes) o por plazo (el cliente da los meses y quiere el costo total).
+  const [rentalMode, setRentalMode] = useState<'monthly' | 'term'>(source?.rental_term_months ? 'term' : 'monthly');
+  const [termMonths, setTermMonths] = useState(source?.rental_term_months ? String(source.rental_term_months) : '');
   const [terms, setTerms] = useState((source?.terms ?? defaultTerms(initialType, QuoteTypeDefaults[initialType].validityDays, QuoteTypeDefaults.sale.downPaymentPct)).join('\n'));
   const [termsTouched, setTermsTouched] = useState(Boolean(source));
   const [documents, setDocuments] = useState(source?.required_documents ?? DEFAULT_RENTAL_DOCUMENTS);
@@ -129,11 +135,19 @@ export const QuoteBuilderModal: React.FC<Props> = ({ lead, pricing, duplicateOf,
     setValidityDays(String(QuoteTypeDefaults[next].validityDays));
     setDepositTouched(false);
     setDeposit('');
+    setRentalMode('monthly');
+    setTermMonths('');
     if (!termsTouched) setTerms(defaultTerms(next, QuoteTypeDefaults[next].validityDays, Number(downPct) || 70).join('\n'));
   };
 
-  const refreshTerms = (days: string, pct: string, t: QuoteType = type) => {
-    if (!termsTouched) setTerms(defaultTerms(t, Number(days) || 1, t === 'sale' ? Number(pct) || 70 : null).join('\n'));
+  /** Plazo capturado si es válido; null en renta mensual, en venta o mientras el número no sea válido. */
+  const termFrom = (mode: 'monthly' | 'term', months: string, t: QuoteType = type): number | null => {
+    const n = toNumber(months);
+    return t === 'rental' && mode === 'term' && isValidRentalTerm(n) ? n : null;
+  };
+
+  const refreshTerms = (days: string, pct: string, t: QuoteType = type, mode = rentalMode, months = termMonths) => {
+    if (!termsTouched) setTerms(defaultTerms(t, Number(days) || 1, t === 'sale' ? Number(pct) || 70 : null, termFrom(mode, months, t)).join('\n'));
   };
 
   const patchLine = (key: string, patch: Partial<Line>) =>
@@ -177,7 +191,9 @@ export const QuoteBuilderModal: React.FC<Props> = ({ lead, pricing, duplicateOf,
   const priced = parsedItems.filter(i => Number.isFinite(i.quantity) && Number.isFinite(i.unit_price));
   const monthlyRent = priced.filter(i => i.kind === 'container').reduce((a, i) => a + i.quantity * i.unit_price, 0);
   const effectiveDeposit = type === 'rental' ? (depositTouched ? Number(deposit) || 0 : monthlyRent) : 0;
-  const totals = calculateTotals(priced, TAX_RATE, effectiveDeposit);
+  const term = termFrom(rentalMode, termMonths);
+  const totals = calculateTotals(priced, TAX_RATE, effectiveDeposit, term);
+  const plan = term ? rentalTermPlan({ rental_term_months: term, tax_rate: TAX_RATE, ...totals, items: priced }) : null;
   const days = Number(validityDays) || 0;
   const issuedOn = editing?.issued_on ?? todayIso();
   const validUntil = days > 0 ? addDaysIso(issuedOn, days) : null;
@@ -193,6 +209,7 @@ export const QuoteBuilderModal: React.FC<Props> = ({ lead, pricing, duplicateOf,
       exchange_rate: type === 'sale' ? rate : null,
       security_deposit: type === 'rental' ? effectiveDeposit : null,
       down_payment_pct: type === 'sale' ? Number(downPct) || null : null,
+      rental_term_months: type === 'rental' && rentalMode === 'term' ? toNumber(termMonths) : null,
       terms: terms.split('\n').map(t => t.trim()).filter(Boolean),
       required_documents: type === 'rental' ? documents.trim() || null : null,
       seller_name: seller.name.trim(), seller_phone: seller.phone.trim() || null,
@@ -361,9 +378,35 @@ export const QuoteBuilderModal: React.FC<Props> = ({ lead, pricing, duplicateOf,
                     onChange={e => { setDepositTouched(true); setDeposit(e.target.value); }} placeholder="1 mes de renta" />
                 </Field>
               )}
-              <div className="sm:col-span-2 flex items-end pb-2 text-xs text-zinc-500">
-                {validUntil && <>Vigente hasta <b className="ml-1 text-zinc-900">{formatIsoDate(validUntil)}</b></>}
-              </div>
+              {type === 'rental' ? (
+                <>
+                  <div className="block space-y-1">
+                    <span className={labelCls}>Cotizar por</span>
+                    <div className="flex rounded-xl bg-zinc-100 p-1" role="radiogroup" aria-label="Cotizar por">
+                      {([['monthly', 'Mensualidad'], ['term', 'Plazo total']] as const).map(([mode, label]) => (
+                        <button key={mode} type="button" role="radio" aria-checked={rentalMode === mode}
+                          onClick={() => { setRentalMode(mode); refreshTerms(validityDays, downPct, type, mode); }}
+                          className={cn('flex-1 px-2 py-1.5 rounded-lg text-xs font-bold transition-all', rentalMode === mode ? 'bg-white text-indigo-600 shadow-sm' : 'text-zinc-500 hover:text-zinc-900')}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {rentalMode === 'term' ? (
+                    <Field label="Plazo (meses)">
+                      <input inputMode="numeric" className={input} value={termMonths} placeholder={`1 a ${MAX_RENTAL_TERM_MONTHS}`}
+                        aria-invalid={termMonths.trim() !== '' && term === null}
+                        onChange={e => { setTermMonths(e.target.value); refreshTerms(validityDays, downPct, type, 'term', e.target.value); }} />
+                    </Field>
+                  ) : null}
+                </>
+              ) : null}
+              <p className="sm:col-span-4 text-xs text-zinc-500">
+                {validUntil && <>Vigente hasta <b className="text-zinc-900">{formatIsoDate(validUntil)}</b>. </>}
+                {type === 'rental' && rentalMode === 'term'
+                  ? 'Los contenedores se cobran por cada mes del plazo; flete y maniobras, una sola vez. El depósito no causa IVA.'
+                  : null}
+              </p>
             </section>
 
             <section className="space-y-3">
@@ -393,11 +436,17 @@ export const QuoteBuilderModal: React.FC<Props> = ({ lead, pricing, duplicateOf,
           </div>
 
           <div className="px-6 py-4 border-t border-zinc-100 bg-zinc-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 safe-bottom">
-            <dl className="text-sm grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5 tabular-nums">
+            <dl className="text-sm grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5 tabular-nums" data-testid="quote-totals">
+              {plan && (<><dt className="text-zinc-500">Renta {formatMoney(plan.monthly_rent)} × {formatMonths(plan.months)}</dt><dd className="text-right font-semibold">{formatMoney(plan.term_rent)}</dd></>)}
               <dt className="text-zinc-500">Subtotal</dt><dd className="text-right font-semibold">{formatMoney(totals.subtotal)}</dd>
               <dt className="text-zinc-500">IVA {Math.round(TAX_RATE * 100)} %</dt><dd className="text-right font-semibold">{formatMoney(totals.tax_total)}</dd>
-              <dt className="font-black text-zinc-900">Total</dt><dd className="text-right font-black text-zinc-900">{formatMoney(totals.total)}</dd>
+              <dt className="font-black text-zinc-900">{plan ? 'Total del plazo' : 'Total'}</dt><dd className="text-right font-black text-zinc-900">{formatMoney(totals.total)}</dd>
               {type === 'rental' && (<><dt className="text-zinc-500">Con depósito</dt><dd className="text-right font-semibold">{formatMoney(totals.total_with_deposit)}</dd></>)}
+              {plan && (<>
+                <dt className="text-zinc-500">Primer pago</dt><dd className="text-right font-semibold">{formatMoney(plan.first_payment)}</dd>
+                {plan.later_payments > 0 && (<><dt className="text-zinc-500">{plan.later_payments === 1 ? 'Mes 2' : `Meses 2 a ${plan.months}`}</dt><dd className="text-right font-semibold">{formatMoney(plan.monthly_payment)} c/u</dd></>)}
+              </>)}
+              {type === 'rental' && rentalMode === 'term' && !plan && (<><dt className="col-span-2 text-rose-600 text-xs font-semibold">Captura el plazo en meses (1 a {MAX_RENTAL_TERM_MONTHS}).</dt></>)}
             </dl>
             <div className="flex gap-2">
               <button type="button" onClick={onClose} disabled={saving} className="px-5 py-3 rounded-2xl text-sm font-bold text-zinc-600 hover:bg-zinc-200/60">Cancelar</button>

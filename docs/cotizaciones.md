@@ -44,6 +44,18 @@ Genera cotizaciones en PDF desde un lead del pipeline, las guarda en la base de 
 **Activación (no se aplica sola):** probar en una base de pruebas; ejecutar `supabase/migrations/20261202020000_capture_missing_lead_budget_on_quote_sent.sql` y **después** publicar la app (sin la migración, la app nueva no puede cambiar estados de cotización). La migración aborta sin cambios si `leads.budget` no es numérico con decimales o si `authenticated` no puede leerlo y actualizarlo; las políticas RLS no se modifican.
 **Reversión:** publicar la versión anterior de la app y ejecutar `supabase/rollbacks/20261202020000_drop_capture_missing_lead_budget_on_quote_sent.sql`. Los presupuestos capturados y las actividades se conservan.
 
+## Renta por plazo (costo total)
+Para el cliente que da el plazo y quiere saber el costo total. En la cotización de renta, **Cotizar por → Plazo total** y capturar los meses. **Mensualidad** sigue como hasta hoy. Reglas que decidió Raúl el 2026-12-10:
+- El plazo se captura en meses enteros, de 1 a 120.
+- **Subtotal** = renta mensual de los contenedores × meses + flete de ida y regreso, maniobras y otros conceptos **una sola vez**. El IVA va sobre ese subtotal. El depósito no causa IVA y se suma después.
+- **Pago**: mensualidades por adelantado. El PDF muestra el total del plazo y, debajo, el primer pago (mes 1, logística y depósito) y la mensualidad con IVA de los meses 2 al último. El primer pago absorbe los centavos de redondeo del IVA para que la suma de los pagos sea exactamente el total con depósito.
+- **Presupuesto al marcar enviada**: `total_with_deposit`, que aquí es el total del plazo más el depósito. La función de captura no cambia.
+- Cada contenedor conserva su **precio por mes**, y `line_subtotal` es cantidad × precio de un mes. Por eso el cierre de la oportunidad toma la renta mensual igual que antes. En una cotización por plazo, `quotes.subtotal` no es la suma de los renglones: es la renta × meses + servicios.
+- Se guarda en `quotes.rental_term_months` (NULL = mensual). El servidor lo valida y calcula los totales en `create_quote` y `update_quote`. Al editar se puede cambiar el plazo o volver a mensual, y la versión anterior queda en `quote_revisions` con su plazo.
+
+**Activación (no se aplica sola):** probar en una base de pruebas, ejecutar `supabase/migrations/20261210000000_quotes_rental_term.sql` (aditiva y repetible) y **después** publicar la app. Sin la migración, el servidor ignora el plazo y guarda la cotización como mensual. La app lo detecta al guardar y muestra un error que pide aplicar la migración. Las cotizaciones mensuales calculan exactamente igual antes y después.
+**Reversión:** publicar la versión anterior de la app y ejecutar `supabase/rollbacks/20261210000000_drop_quotes_rental_term.sql`. Se niega mientras exista alguna cotización por plazo: sin la columna, su total ya no se explicaría con sus renglones.
+
 ## Pruebas
 - `npm test`: unidad y vista previa.
 - `npm run test:db`: SQL en un PostgreSQL desechable con datos sintéticos. Antes: `npm install --no-save embedded-postgres pg` (o `PG_DEPS_DIR=/ruta/donde/estén`).

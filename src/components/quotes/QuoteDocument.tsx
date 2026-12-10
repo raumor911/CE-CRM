@@ -2,7 +2,7 @@ import React from 'react';
 import { Document, Font, Image, Page, Rect, StyleSheet, Svg, Text, View } from '@react-pdf/renderer';
 import type { Quote, QuoteItem } from '../../types';
 import { QuoteIssuer } from '../../config/quoteDefaults';
-import { amountToSpanishWords, formatIsoDate, formatMeasure, formatMoney, splitDownPayment } from '../../lib/quoteMath';
+import { amountToSpanishWords, formatIsoDate, formatMeasure, formatMoney, formatMonths, rentalTermPlan, splitDownPayment } from '../../lib/quoteMath';
 
 const origin = typeof window !== 'undefined' ? window.location.origin : '';
 export const assetUrl = (path: string): string => (/^(https?:|data:|blob:)/.test(path) ? path : `${origin}${path}`);
@@ -172,6 +172,8 @@ export const QuoteDocument: React.FC<{ quote: Quote }> = ({ quote }) => {
   const services = quote.items.filter(i => i.kind !== 'container');
   const grandTotal = rental && quote.total_with_deposit !== null ? quote.total_with_deposit : quote.total;
   const split = !rental && quote.down_payment_pct ? splitDownPayment(quote.total, quote.down_payment_pct) : null;
+  // Renta por plazo: contenedores × meses, servicios una vez; mensualidades por adelantado.
+  const plan = rental ? rentalTermPlan(quote) : null;
   const half = Math.ceil(quote.terms.length / 2);
   const termCols = [quote.terms.slice(0, half), quote.terms.slice(half)];
   const customerLines = [
@@ -203,6 +205,7 @@ export const QuoteDocument: React.FC<{ quote: Quote }> = ({ quote }) => {
             <View style={s.dates}>
               <View style={s.dateBox}><Text style={s.small}>Fecha</Text><Text style={s.dateValue}>{formatIsoDate(quote.issued_on)}</Text></View>
               <View style={s.dateBox}><Text style={s.small}>Vigente hasta</Text><Text style={s.dateValue}>{formatIsoDate(quote.valid_until)}</Text></View>
+              {plan ? <View style={s.dateBox}><Text style={s.small}>Plazo de renta</Text><Text style={s.dateValue}>{formatMonths(plan.months)}</Text></View> : null}
             </View>
           </View>
 
@@ -232,6 +235,16 @@ export const QuoteDocument: React.FC<{ quote: Quote }> = ({ quote }) => {
             {containers.map(item => <ContainerBlock key={item.id ?? item.position} item={item} quote={quote} />)}
           </View>
 
+          {plan ? (
+            <View style={s.tr} wrap={false}>
+              <View style={s.cConcept}>
+                <Text style={s.semi}>Renta de los equipos por el plazo</Text>
+                <Text style={s.small}>{formatMoney(plan.monthly_rent)} por mes × {formatMonths(plan.months)}</Text>
+              </View>
+              <Text style={[s.cTotal, s.semi]}>{formatMoney(plan.term_rent)}</Text>
+            </View>
+          ) : null}
+
           {services.length > 0 ? (
             <View>
               <View style={s.th}>
@@ -256,7 +269,11 @@ export const QuoteDocument: React.FC<{ quote: Quote }> = ({ quote }) => {
 
           <View style={s.sumRow} wrap={false}>
             <View style={s.sumLeft}>
-              <Text style={s.small}>{rental && quote.security_deposit ? 'Importe con letra (total con depósito)' : 'Importe con letra'}</Text>
+              <Text style={s.small}>
+                {rental && quote.security_deposit
+                  ? (plan ? 'Importe con letra (total del plazo con depósito)' : 'Importe con letra (total con depósito)')
+                  : (plan ? 'Importe con letra (total del plazo)' : 'Importe con letra')}
+              </Text>
               <Text style={s.words}>{amountToSpanishWords(grandTotal)}</Text>
               {split ? (
                 <View style={s.split}>
@@ -264,11 +281,25 @@ export const QuoteDocument: React.FC<{ quote: Quote }> = ({ quote }) => {
                   <View style={s.splitBox}><Text style={s.small}>Contra entrega ({100 - (quote.down_payment_pct ?? 0)} %)</Text><Text style={s.splitValue}>{formatMoney(split.balance)}</Text></View>
                 </View>
               ) : null}
+              {plan ? (
+                <View style={s.split}>
+                  <View style={s.splitBox}>
+                    <Text style={s.small}>{quote.security_deposit ? 'Primer pago (mes 1, logística y depósito)' : 'Primer pago (mes 1 y logística)'}</Text>
+                    <Text style={s.splitValue}>{formatMoney(plan.first_payment)}</Text>
+                  </View>
+                  {plan.later_payments > 0 ? (
+                    <View style={s.splitBox}>
+                      <Text style={s.small}>{plan.later_payments === 1 ? 'Mes 2, IVA incluido' : `Meses 2 a ${plan.months}, cada uno con IVA`}</Text>
+                      <Text style={s.splitValue}>{formatMoney(plan.monthly_payment)}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
             <View style={s.panel}>
               <View style={s.panelRow}><Text style={s.panelLabel}>Subtotal</Text><Text style={s.panelValue}>{formatMoney(quote.subtotal)}</Text></View>
               <View style={s.panelRow}><Text style={s.panelLabel}>IVA {Math.round(quote.tax_rate * 100)} %</Text><Text style={s.panelValue}>{formatMoney(quote.tax_total)}</Text></View>
-              <View style={s.panelTotal}><Text style={s.panelLabel}>Total MXN</Text><Text style={s.panelBig}>{formatMoney(quote.total)}</Text></View>
+              <View style={s.panelTotal}><Text style={s.panelLabel}>{plan ? 'Total del plazo MXN' : 'Total MXN'}</Text><Text style={s.panelBig}>{formatMoney(quote.total)}</Text></View>
               {rental && quote.security_deposit ? (
                 <>
                   <View style={[s.panelRow, s.panelDep]}><Text style={s.panelLabel}>Depósito en garantía</Text><Text style={s.panelValue}>{formatMoney(quote.security_deposit)}</Text></View>
