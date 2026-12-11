@@ -34,7 +34,8 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, onUpdateLead, onSelect
     transition,
     isDragging
   } = useSortable({ 
-    id: lead.id, 
+    // La copia flotante del arrastre no puede usar el id del lead: lo registraría encima de la tarjeta real.
+    id: isOverlay ? `overlay-${lead.id}` : lead.id, 
     disabled: isOverlay,
     data: {
       type: 'lead',

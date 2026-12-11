@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   DndContext, 
   DragEndEvent,
@@ -105,6 +105,21 @@ const KanbanColumn: React.FC<{
   );
 };
 
+// Escritorio (columnas) y celular (lista) no pueden montarse a la vez: cada lead registraría su id dos veces en el
+// arrastre y el que se registra al último (el oculto, sin tamaño) sería el que se mide, así que todo caía en Ingreso.
+const DESKTOP_QUERY = '(min-width: 768px)';
+const useIsDesktop = () => {
+  const [isDesktop, setIsDesktop] = useState(() => window.matchMedia(DESKTOP_QUERY).matches);
+  useEffect(() => {
+    const media = window.matchMedia(DESKTOP_QUERY);
+    const onChange = () => setIsDesktop(media.matches);
+    media.addEventListener('change', onChange);
+    onChange();
+    return () => media.removeEventListener('change', onChange);
+  }, []);
+  return isDesktop;
+};
+
 export const KanbanBoard: React.FC<KanbanBoardProps> = ({ 
   leads, 
   onUpdateLead, 
@@ -113,6 +128,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   onMobileStageChange
 }) => {
   const [activeLead, setActiveLead] = useState<Lead | null>(null);
+  const isDesktop = useIsDesktop();
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -190,7 +206,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       {/* Kanban Desktop / List Mobile */}
       <div className="flex md:gap-6 overflow-x-hidden md:overflow-x-auto pb-6 px-4 md:px-6 py-4 h-full">
         {/* En desktop mostramos todas */}
-        <div className="hidden md:flex gap-6 w-full">
+        {isDesktop ? (
+        <div className="flex gap-6 w-full">
           {STAGES.map((stage) => (
             <KanbanColumn 
               key={stage}
@@ -202,9 +219,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
             />
           ))}
         </div>
-
-        {/* En mobile mostramos una lista plana según la etapa seleccionada */}
-        <div className="md:hidden w-full pb-20">
+        ) : (
+        /* En mobile mostramos una lista plana según la etapa seleccionada */
+        <div className="w-full pb-20">
           <div className="flex flex-col gap-4 w-full">
             {leads.length === 0 ? (
               <div className="py-12 border-2 border-dashed border-slate-200 rounded-xl flex flex-col items-center justify-center text-slate-400 text-xs text-center px-4 gap-2">
@@ -223,6 +240,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
             )}
           </div>
         </div>
+        )}
       </div>
 
       <DragOverlay dropAnimation={null}>
