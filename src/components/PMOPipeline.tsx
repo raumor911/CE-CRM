@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { DndContext, DragEndEvent, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import { GripVertical, Search, Plus, Loader2 } from 'lucide-react';
 import { Lead, PMOStage, PMO_STAGES } from '../types';
-import { getPMOStage } from '../lib/pmoPipeline';
+import { canReturnToCommercial, getPMOStage, returnLeadToCommercial } from '../lib/pmoPipeline';
 import { cn } from '../lib/utils';
 
 interface PMOPipelineProps {
@@ -18,7 +18,8 @@ const ProjectCard: React.FC<{
   busy: boolean;
   onSelect: (lead: Lead) => void;
   onMove: (id: string, stage: PMOStage) => void;
-}> = ({ lead, busy, onSelect, onMove }) => {
+  onReturn: (id: string) => void;
+}> = ({ lead, busy, onSelect, onMove, onReturn }) => {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: lead.id, disabled: busy });
   return (
     <article ref={setNodeRef} style={{ transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined }}
@@ -41,6 +42,12 @@ const ProjectCard: React.FC<{
           {PMO_STAGES.map(stage => <option key={stage}>{stage}</option>)}
         </select>
       </label>
+      {canReturnToCommercial(lead) && (
+        <button type="button" disabled={busy} onClick={() => onReturn(lead.id)}
+          className="mt-3 w-full text-xs font-bold text-slate-600 hover:text-rose-700 underline-offset-2 hover:underline disabled:opacity-50">
+          Regresar al pipeline comercial
+        </button>
+      )}
     </article>
   );
 }
@@ -98,6 +105,25 @@ export function PMOPipeline({ leads, onUpdateLead, onSelectLead }: PMOPipelinePr
     }
   };
 
+  const returnToCommercial = async (id: string) => {
+    if (saving.current) return;
+    const lead = activeLeads.find(item => item.id === id);
+    if (!lead || !canReturnToCommercial(lead)) return;
+    if (!window.confirm(`¿Regresar «${lead.project_name}» al pipeline comercial? Conserva su etapa comercial, documentos y actividades.`)) return;
+    saving.current = true;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await returnLeadToCommercial(lead, onUpdateLead);
+      setNotice({ text: `«${lead.project_name}» regresó al pipeline comercial.`, error: false });
+    } catch {
+      setNotice({ text: 'No se pudo regresar el proyecto. Sigue en PMO; revisa la conexión y reintenta.', error: true });
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  };
+
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
     if (over && projects.some(lead => lead.id === active.id) && PMO_STAGES.includes(over.id as PMOStage)) {
       void saveStage(String(active.id), over.id as PMOStage);
@@ -131,7 +157,7 @@ export function PMOPipeline({ leads, onUpdateLead, onSelectLead }: PMOPipelinePr
           {PMO_STAGES.map((stage, index) => {
             const stageProjects = visibleProjects.filter(lead => lead.pmo_stage === stage);
             return <ProjectColumn key={stage} stage={stage} index={index} count={stageProjects.length}>
-              {stageProjects.map(lead => <ProjectCard key={lead.id} lead={lead} busy={busy} onSelect={onSelectLead} onMove={saveStage} />)}
+              {stageProjects.map(lead => <ProjectCard key={lead.id} lead={lead} busy={busy} onSelect={onSelectLead} onMove={saveStage} onReturn={returnToCommercial} />)}
             </ProjectColumn>;
           })}
         </div>

@@ -91,3 +91,31 @@ test('tarjetas heredadas en Brief siguen visibles en Necesidad mientras se aplic
   assert.doesNotMatch(html, /aria-label="Brief"/);
   assert.deepEqual(getCommercialLeads([legacy]), []);
 });
+
+import { canReturnToCommercial, returnLeadToCommercial } from '../src/lib/pmoPipeline';
+
+test('regreso al pipeline comercial: solo desde Necesidad, sin cierre ni archivo; deja pmo_stage en nulo', async () => {
+  const enNecesidad = lead('error', { pmo_stage: 'Necesidad' });
+  assert.equal(canReturnToCommercial(enNecesidad), true);
+  assert.equal(canReturnToCommercial(lead('brief', { pmo_stage: 'Brief' as never })), true);
+  assert.equal(canReturnToCommercial(lead('diseno', { pmo_stage: 'Diseño' })), false);
+  assert.equal(canReturnToCommercial(lead('cierre', { pmo_stage: 'Necesidad', stage: 'Cierre' })), false);
+  assert.equal(canReturnToCommercial(lead('archivado', { pmo_stage: 'Necesidad', is_archived: true })), false);
+  assert.equal(canReturnToCommercial(lead('comercial')), false);
+
+  const calls: unknown[] = [];
+  const updated = await returnLeadToCommercial(enNecesidad, async (id, updates) => {
+    calls.push([id, updates]);
+    return { ...enNecesidad, ...updates };
+  });
+  assert.deepEqual(calls, [['error', { pmo_stage: null }]]);
+  assert.equal(updated.pmo_stage, null);
+  assert.equal(updated.stage, 'Propuesta', 'la etapa comercial no cambia');
+  await assert.rejects(returnLeadToCommercial(enNecesidad, async () => ({ ...enNecesidad })), /No se confirmó/);
+  await assert.rejects(returnLeadToCommercial(lead('diseno', { pmo_stage: 'Diseño' }), async () => null), /Solo se regresa/);
+});
+
+test('la tarjeta en Necesidad ofrece regresar al pipeline comercial; en otras etapas no', () => {
+  const html = render([lead('a', { pmo_stage: 'Necesidad' }), lead('b', { pmo_stage: 'Manufactura' })]);
+  assert.equal((html.match(/Regresar al pipeline comercial/g) || []).length, 1);
+});
