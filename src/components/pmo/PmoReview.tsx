@@ -13,16 +13,17 @@ import { VERSION_STATUS_LABEL } from '../../pmo/types';
 import { cn } from '../../lib/utils';
 import { PmoSourceViewer } from './PmoSourceViewer';
 
-/** Incidencias que se resuelven corrigiendo los datos, no con una nota. */
+/** Incidencias que se resuelven corrigiendo los datos, no con una nota. Las diferencias de conciliación sí admiten nota (reconcile, fiscal_tax, fiscal_total). */
 /** Tolerancia de conciliación; la regla vigente la aplica el servidor (pmo_quote_limits.reconcile_tolerance_cents). */
 const TOLERANCE_CENTS = 10n;
-const DERIVED = new Set(['reconcile', 'adj_reason', 'tax_rate', 'fiscal_tax', 'fiscal_total', 'no_items', 'amount', 'pagos']);
+const DERIVED = new Set(['adj_reason', 'tax_rate', 'no_items', 'amount', 'pagos']);
+const RECONCILIATION = new Set(['reconcile', 'fiscal_tax', 'fiscal_total']);
 const EDITABLE = ['chapter', 'item_key', 'description', 'unit', 'quantity', 'unit_price', 'is_global', 'global_amount_cents'] as const;
 
 interface EditItem {
   id: string; position: number; chapter: string; item_key: string; description: string; unit: string; quantity: string; unit_price: string;
   is_global: boolean; global_amount: string; status: 'incluida' | 'excluida'; origin: 'extraida' | 'manual' | 'division'; page: string;
-  manual_reason: string; reason: string; extracted: VersionItem['extracted']; evidence: Evidence[]; incidents: Incident[];
+  manual_reason: string; additional: boolean; reason: string; extracted: VersionItem['extracted']; evidence: Evidence[]; incidents: Incident[];
   sources: Array<{ source_row_id: string; role: string }> | null; sourcesChanged: boolean; server: VersionItem | null;
 }
 
@@ -31,7 +32,7 @@ const centsToInput = (c: unknown) => (c == null || c === '' ? '' : (() => { cons
 const toEdit = (it: VersionItem): EditItem => ({
   id: it.id, position: it.position, chapter: str(it.chapter), item_key: str(it.item_key), description: it.description, unit: str(it.unit),
   quantity: str(it.quantity), unit_price: str(it.unit_price), is_global: it.is_global, global_amount: centsToInput(it.global_amount_cents),
-  status: it.status, origin: it.origin, page: str(it.page), manual_reason: str(it.manual_reason), reason: '', extracted: it.extracted,
+  status: it.status, origin: it.origin, page: str(it.page), manual_reason: str(it.manual_reason), additional: !!it.additional, reason: '', extracted: it.extracted,
   evidence: it.evidence, incidents: it.incidents, sources: it.sources.map(s => ({ source_row_id: s.source_row_id, role: s.role })), sourcesChanged: false, server: it,
 });
 
@@ -169,7 +170,7 @@ export const PmoReview: React.FC<Props> = ({ versionId, localPdf, onClose, onCha
       const s = e.server;
       if (!s || s.id !== v.items[i]?.id || e.sourcesChanged) return true;
       const t = toEdit(s);
-      return (['chapter', 'item_key', 'description', 'unit', 'quantity', 'unit_price', 'is_global', 'global_amount', 'status', 'page', 'manual_reason'] as const)
+      return (['chapter', 'item_key', 'description', 'unit', 'quantity', 'unit_price', 'is_global', 'global_amount', 'status', 'page', 'manual_reason', 'additional'] as const)
         .some(k => String(t[k]) !== String(e[k])) || e.position !== s.position;
     });
   }, [items, fields, resolutions, v]);
@@ -177,9 +178,11 @@ export const PmoReview: React.FC<Props> = ({ versionId, localPdf, onClose, onCha
   // Estimación local en vivo; el servidor recalcula y manda al guardar.
   const live = useMemo(() => {
     const included = items.filter(i => i.status === 'incluida');
-    const sum = included.reduce((s, i) => s + (amountOf(i) ?? 0n), 0n);
+    const sum = included.reduce<bigint>((s, i) => s + (amountOf(i) ?? 0n), 0n);
+    const extra = included.filter(i => i.additional).reduce<bigint>((s, i) => s + (amountOf(i) ?? 0n), 0n);
     const adj = BigInt(str(fields.adjustment_cents ?? v?.adjustment_cents ?? 0) || '0');
-    return { sum, approved: sum + adj, missing: included.filter(i => amountOf(i) == null).length };
+    // `base` es lo que sale del documento: los conceptos adicionales no se concilian con lo impreso.
+    return { sum, extra, approved: sum + adj, base: sum + adj - extra, missing: included.filter(i => amountOf(i) == null).length };
   }, [items, fields, v]);
 
   const set = (id: string, patch: Partial<EditItem>) => setItems(xs => xs.map(x => (x.id === id ? { ...x, ...patch } : x)));
@@ -212,7 +215,13 @@ export const PmoReview: React.FC<Props> = ({ versionId, localPdf, onClose, onCha
   });
   const addManual = () => setItems(xs => renumber([...xs, {
     id: crypto.randomUUID(), position: xs.length + 1, chapter: xs[xs.length - 1]?.chapter ?? '', item_key: '', description: '', unit: '', quantity: '',
-    unit_price: '', is_global: false, global_amount: '', status: 'incluida', origin: 'manual', page: String(page), manual_reason: '', reason: '',
+    unit_price: '', is_global: false, global_amount: '', status: 'incluida', origin: 'manual', page: String(page), manual_reason: '', additional: false, reason: '',
+    extracted: {}, evidence: [], incidents: [], sources: null, sourcesChanged: false, server: null,
+  }]));
+
+  const addAdditional = () => setItems(xs => renumber([...xs, {
+    id: crypto.randomUUID(), position: xs.length + 1, chapter: 'CONCEPTOS ADICIONALES', item_key: '', description: '', unit: '', quantity: '',
+    unit_price: '', is_global: true, global_amount: '', status: 'incluida', origin: 'manual', page: '', manual_reason: '', additional: true, reason: '',
     extracted: {}, evidence: [], incidents: [], sources: null, sourcesChanged: false, server: null,
   }]));
 
@@ -222,6 +231,7 @@ export const PmoReview: React.FC<Props> = ({ versionId, localPdf, onClose, onCha
       quantity: normalizeDecimalInput(e.quantity), unit_price: normalizeDecimalInput(e.unit_price), is_global: e.is_global,
       global_amount_cents: e.is_global && normalizeDecimalInput(e.global_amount) ? lineCents(normalizeDecimalInput(e.global_amount)!, '1').toString() : null,
       status: e.status, page: e.page ? Number(e.page) : null, manual_reason: e.manual_reason || null, reason: e.reason || null,
+      ...(e.origin === 'manual' ? { additional: e.additional } : {}),
       ...(e.server ? {} : { origin: e.origin }),
       ...(e.sourcesChanged && e.sources ? { sources: e.sources } : {}),
     }));
@@ -285,7 +295,7 @@ export const PmoReview: React.FC<Props> = ({ versionId, localPdf, onClose, onCha
   const highlight = sel?.evidence ?? [];
   const printed = v.printed ?? {};
   const printedSub = printed.subtotal_cents ? BigInt(printed.subtotal_cents) : null;
-  const diff = printedSub != null ? printedSub - live.approved : null; // lo que queda sin conciliar tras el ajuste opcional
+  const diff = printedSub != null ? printedSub - live.base : null; // lo que queda sin conciliar tras el ajuste opcional
   const overTolerance = diff != null && (diff < 0n ? -diff : diff) > TOLERANCE_CENTS;
   const taxRate = str(fields.tax_rate ?? v.tax_rate ?? '');
   const adjCents = str(fields.adjustment_cents ?? v.adjustment_cents ?? '0');
@@ -325,7 +335,13 @@ export const PmoReview: React.FC<Props> = ({ versionId, localPdf, onClose, onCha
           <section>
             <div className="flex items-center justify-between mb-2">
               <h4 className="text-[11px] font-black uppercase tracking-widest text-zinc-500">Partidas ({items.filter(i => i.status === 'incluida').length})</h4>
-              {editable ? <button type="button" onClick={addManual} className="text-xs font-bold text-indigo-600 flex items-center gap-1"><Plus size={14} />Partida manual</button> : null}
+              {editable ? (
+                <div className="flex items-center gap-3">
+                  <button type="button" onClick={addAdditional} title="Fianzas, financiamiento y otros conceptos que no salen del documento de origen"
+                    className="text-xs font-bold text-violet-600 flex items-center gap-1"><Plus size={14} />Concepto adicional</button>
+                  <button type="button" onClick={addManual} className="text-xs font-bold text-indigo-600 flex items-center gap-1"><Plus size={14} />Partida manual</button>
+                </div>
+              ) : null}
             </div>
             <div className="overflow-x-auto border border-zinc-200 rounded-2xl">
               <table className="w-full text-xs" data-testid="pmo-items">
@@ -354,8 +370,9 @@ export const PmoReview: React.FC<Props> = ({ versionId, localPdf, onClose, onCha
                             <textarea aria-label={`Descripción de la partida ${e.position}`} value={e.description} disabled={!editable}
                               onChange={ev => set(e.id, { description: ev.target.value })} rows={Math.min(4, Math.ceil(e.description.length / 70) || 1)}
                               className="w-full bg-transparent border border-transparent hover:border-zinc-200 focus:border-indigo-400 rounded p-1 resize-y" />
-                            {e.origin !== 'extraida' ? <span className="text-[10px] font-bold text-violet-600">{e.origin === 'manual' ? 'Manual' : 'División'}</span> : null}
-                            {e.origin === 'manual' && editable && !e.page ? <Cell v={e.manual_reason} on={x => set(e.id, { manual_reason: x })} placeholder="Justificación (sin página)" /> : null}
+                            {e.origin !== 'extraida' ? <span className="text-[10px] font-bold text-violet-600">{e.additional ? 'Adicional · fuera del documento' : e.origin === 'manual' ? 'Manual' : 'División'}</span> : null}
+                            {e.origin === 'manual' && editable && (e.additional || !e.page) ? <Cell v={e.manual_reason} on={x => set(e.id, { manual_reason: x })}
+                              placeholder={e.additional ? 'Justificación del concepto (obligatoria)' : 'Justificación (sin página)'} /> : null}
                             {needsReason && editable ? (
                               <input aria-label={`Motivo del ajuste de la partida ${e.position}`} value={e.reason} onChange={ev => set(e.id, { reason: ev.target.value })}
                                 placeholder="Motivo del ajuste (obligatorio)" className="mt-1 w-full text-[11px] border border-amber-300 bg-amber-50 rounded px-2 py-1" />
@@ -435,6 +452,7 @@ export const PmoReview: React.FC<Props> = ({ versionId, localPdf, onClose, onCha
                   Confirmar {formatRate(printed.tax_rate)} (impreso en el documento)
                 </button>
               ) : null}
+              {live.extra !== 0n ? <Row k="Incluye conceptos adicionales" val={formatCents(live.extra)} /> : null}
               <Row k="Subtotal aprobado" val={formatCents(live.approved)} />
               <Row k={`IVA ${formatRate(v.tax_rate)}`} val={formatCents(v.tax_cents == null ? null : BigInt(v.tax_cents))} />
               <Row k="Total (servidor)" val={formatCents(v.total_cents == null ? null : BigInt(v.total_cents))} strong />
@@ -455,7 +473,8 @@ export const PmoReview: React.FC<Props> = ({ versionId, localPdf, onClose, onCha
                   <p><b>{item ? `Partida ${item.position}${item.item_key ? ` (${item.item_key})` : ''}: ` : ''}</b>{inc.detail}</p>
                   {editable && !DERIVED.has(inc.id) ? (
                     <input aria-label={`Resolución de ${inc.id}`} value={resolutions[key] ?? ''} onChange={e => setResolutions(r => ({ ...r, [key]: e.target.value }))}
-                      placeholder="Describe cómo se resolvió (se guarda en la bitácora)" className="mt-1 w-full border border-zinc-200 rounded-lg px-2 py-1 bg-white" />
+                      placeholder={RECONCILIATION.has(inc.id) ? 'Explica por qué la diferencia es correcta y guarda para continuar (mín. 10 caracteres, queda en la bitácora)'
+                        : 'Describe cómo se resolvió (se guarda en la bitácora)'} className="mt-1 w-full border border-zinc-200 rounded-lg px-2 py-1 bg-white" />
                   ) : DERIVED.has(inc.id) ? (
                     <p className="text-[10px] text-zinc-500 mt-0.5">{inc.severity === 'bloqueante' ? 'Se resuelve corrigiendo los datos.' : 'No bloquea la emisión.'}</p>
                   ) : null}

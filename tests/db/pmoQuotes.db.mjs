@@ -51,7 +51,7 @@ try {
   const setup = c => setupPmoBase(c, read);
   await setup(admin);
 
-  const MIGRATION = read('migrations/20261208000000_pmo_quotes.sql');
+  const MIGRATION = read('migrations/20261208000000_pmo_quotes.sql') + '\n' + read('migrations/20261215000000_pmo_additional_items.sql');
   const ROLLBACK = read('rollbacks/20261208000000_drop_pmo_quotes.sql');
   const one = async (sql, args = [], c = admin) => (await c.query(sql, args)).rows[0];
   const all = async (sql, args = [], c = admin) => (await c.query(sql, args)).rows;
@@ -257,6 +257,43 @@ try {
     const audit = await all(`SELECT field, reason FROM public.pmo_quote_audit WHERE version_id = $1 AND entity = 'item' AND field = 'quantity'`, [f.versionId], owner);
     assert.deepEqual(audit.map(a => a.reason), ['El arquitecto confirma dos piezas']);
     issued = f;
+  });
+
+  await test('concepto adicional (fianzas, financiamiento): suma al total y no se concilia con lo impreso', async () => {
+    const f = await importFlow();
+    const base = await save(f.versionId, { fields: { tax_rate: '0.16' } });
+    const rows = base.items.map(i => ({ id: i.id, position: i.position, chapter: i.chapter, item_key: i.item_key, description: i.description,
+      unit: i.unit, quantity: i.quantity, unit_price: i.unit_price, status: i.status, page: i.page }));
+    const extra = { id: uuid(), position: rows.length + 1, chapter: 'FINANCIAMIENTO', description: 'Fianza de cumplimiento', is_global: true,
+      global_amount_cents: '996000', status: 'incluida', origin: 'manual', additional: true, manual_reason: 'Pedida por el cliente, no está en la estimación' };
+    await assert.rejects(save(f.versionId, { items: [...rows, { ...extra, manual_reason: '' }] }), /justificación|requiere/);
+    const v = await save(f.versionId, { items: [...rows, extra] });
+    assert.equal(BigInt(v.approved_subtotal_cents), BigInt(base.approved_subtotal_cents) + 996000n, 'suma al subtotal');
+    assert.ok(!v.incidents.some(i => ['reconcile', 'fiscal_tax', 'fiscal_total'].includes(i.id) && i.severity === 'bloqueante'),
+      'no genera diferencias contra lo impreso');
+    assert.equal(v.items.find(i => i.id === extra.id).additional, true);
+    await assert.rejects(save(f.versionId, { items: v.items.map(i => ({ ...i, additional: i.origin === 'extraida' })) }), /manual/);
+    // Una partida extraída que difiere sí sigue bloqueando.
+    const big = await save(f.versionId, { items: v.items.map(i => i.id === extra.id ? { ...i, additional: false, page: 1 }
+      : i).map(i => ({ ...i, reason: 'prueba' })) });
+    assert.equal(big.incidents.find(i => i.id === 'reconcile')?.severity, 'bloqueante', 'sin la marca, la diferencia vuelve a bloquear');
+  });
+
+  await test('conciliación: una diferencia se resuelve con una nota y la nota se conserva hasta que cambien los importes', async () => {
+    const over = await importFlow(owner, lead, { printed: { subtotal_cents: '48014737', tax_rate: '0.16' } });
+    const o = await save(over.versionId, { fields: { tax_rate: '0.16' } });
+    assert.equal(o.incidents.find(i => i.id === 'reconcile')?.severity, 'bloqueante');
+    await assert.rejects(save(over.versionId, { resolutions: [{ incident_id: 'reconcile', resolution: 'corta' }] }), /mínimo 10/);
+    await assert.rejects(save(over.versionId, { resolutions: [{ incident_id: 'tax_rate', resolution: 'no se puede resolver con nota' }] }), /corrigiendo los datos/);
+    const r = await save(over.versionId, { resolutions: [{ incident_id: 'reconcile', resolution: 'El arquitecto confirmó el importe impreso' }] });
+    assert.equal(r.incidents.find(i => i.id === 'reconcile').status, 'resuelta');
+    assert.equal(r.open_blockers, 0);
+    const again = await save(over.versionId, { fields: { notes: ['otra nota'] } });
+    assert.equal(again.incidents.find(i => i.id === 'reconcile').status, 'resuelta', 'la resolución se conserva al recalcular');
+    const audit = await all(`SELECT reason FROM public.pmo_quote_audit WHERE version_id = $1 AND entity = 'incident'`, [over.versionId], owner);
+    assert.ok(audit.some(a => /arquitecto confirmó/.test(a.reason)));
+    const changed = await save(over.versionId, { fields: { adjustment_cents: '1', adjustment_reason: 'Redondeo' } });
+    assert.notEqual(changed.incidents.find(i => i.id === 'reconcile')?.status, 'resuelta', 'si cambia el importe, se reabre');
   });
 
   await test('conciliación: hasta $0.10 de diferencia con lo impreso se emite; más de $0.10 bloquea sin folio; ajuste opcional de un centavo', async () => {

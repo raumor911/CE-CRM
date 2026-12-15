@@ -169,7 +169,7 @@ export interface VersionItem {
   quantity: string | number | null; unit_price: string | number | null; source_amount_cents: number | string | null;
   is_global: boolean; global_amount_cents: number | string | null; approved_amount_cents: number | string | null;
   status: 'incluida' | 'excluida'; origin: 'extraida' | 'manual' | 'division'; page: number | null;
-  evidence: Evidence[]; incidents: Incident[]; extracted: Record<string, string | boolean | null>; manual_reason: string | null;
+  evidence: Evidence[]; incidents: Incident[]; extracted: Record<string, string | boolean | null>; manual_reason: string | null; additional: boolean;
   sources: Array<{ source_row_id: string; role: string; source_key: string }>;
 }
 export interface VersionJson {
