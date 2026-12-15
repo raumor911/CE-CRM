@@ -29,7 +29,7 @@ DROP FUNCTION IF EXISTS public.pmo_quote_limits(), public.pmo_quote_require_lead
   public.pmo_quote_cents(text, text), public.pmo_quote_item_amount(numeric, numeric, boolean, bigint), public.pmo_quote_money(bigint),
   public.pmo_quote_audit_add(uuid, uuid, uuid, uuid, text, text, text, text, jsonb, jsonb, text),
   public.pmo_quote_item_incidents(jsonb, numeric, numeric, bigint, boolean, bigint, text), public.pmo_quote_refresh(uuid),
-  public.pmo_quote_payments_norm(jsonb),
+  public.pmo_quote_payments_norm(jsonb), public.pmo_quote_keep_resolution(jsonb, jsonb),
   public.pmo_quote_open_blockers(uuid), public.pmo_quote_version_json(uuid),
   public.pmo_quote_register_import(uuid, uuid, text, bigint, text), public.pmo_quote_start_run(uuid, uuid, text, integer, text),
   public.pmo_quote_save_pages(uuid, uuid, jsonb), public.pmo_quote_set_import_status(uuid, text, text, text),
