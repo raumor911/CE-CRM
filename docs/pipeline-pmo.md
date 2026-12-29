@@ -21,11 +21,11 @@ Aplicar `supabase/migrations/20261104010000_add_propuesta_pmo_stage.sql` despué
 
 Aplicar `supabase/migrations/20261104020000_remove_brief_pmo_stage.sql`. Migra únicamente los proyectos con pmo_stage = Brief a Necesidad y reemplaza el CHECK con las cinco etapas definitivas. La interfaz presenta cualquier Brief heredado dentro de Necesidad hasta que se aplique el SQL, sin ocultar las tarjetas. Tanto el traslado desde comercial como la incorporación desde PMO empiezan en Necesidad.
 
-## Confirmar el adelanto desde PMO
+## Cobros del proyecto
 
-La confirmación financiera se habilita cuando el proyecto está en Propuesta, Manufactura o Entrega de PMO, sin importar en qué etapa comercial se quedó al trasladarse. Al confirmar, la etapa comercial pasa a Cierre y la etapa PMO no cambia. En Necesidad y Diseño sigue bloqueada, salvo que la etapa comercial ya sea Propuesta.
+En la ficha, «Confirmación financiera» muestra tres cobros: adelanto, avance de manufactura y entrega. Cada uno guarda monto y fecha de recepción, y cuenta como ingreso de ese mes. Registrar un cobro no cierra la venta ni mueve etapas. Sin adelanto confirmado, el proyecto no entra a Manufactura. Reglas y casos: `docs/et-cobros-de-proyecto-pmo.md`. Aplicar `supabase/migrations/20261229020000_project_payments.sql` después de `20261229010000` y antes de publicar la app. Reversión: `supabase/rollbacks/20261229020000_drop_project_payments.sql`.
 
-Para ventas y rentas con inventario, aplicar `supabase/migrations/20261229000000_confirm_payment_from_pmo_stage.sql`: el servidor repite la misma regla. Las demás categorías no dependen de esa migración. Reversión: `supabase/rollbacks/20261229000000_revert_confirm_payment_from_pmo_stage.sql`.
+Las rentas en PMO conservan su ventana de cierre, donde se captura el contrato. Su adelanto se confirma en Propuesta, Manufactura o Entrega, según `supabase/migrations/20261229000000_confirm_payment_from_pmo_stage.sql`.
 
 ## Contenedores en modificación
 

@@ -50,6 +50,7 @@
 
 ### CU-3. Convivir con la venta de Compra Contenedor
 - **Actor:** vendedor.
+- **Actualización 2026-12-29:** dentro de PMO, el adelanto ya no abre el cierre de venta; se registra como cobro y el contenedor se asigna como modificado (`docs/et-cobros-de-proyecto-pmo.md`). Lo siguiente aplica a ventas cerradas desde el pipeline comercial o antes del cambio.
 - **Flujo principal:** en esta categoría, confirmar el anticipo ya registra la venta del contenedor (`Vendido`). Después se asigna en PMO y pasa a `En modificación` sin perder la venta.
 - **Flujo alterno:** el contenedor ya estaba en modificación y la venta se cerró sin inventario, con motivo. Se asigna en PMO y luego «Asignar inventario» lo acepta; conserva estado y ubicación.
 - **Regla:** solo se acepta si está asignado a esa misma oportunidad. Los demás contenedores se venden como hoy.

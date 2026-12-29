@@ -120,7 +120,7 @@ test('la tarjeta en Necesidad ofrece regresar al pipeline comercial; en otras et
   assert.equal((html.match(/Regresar al pipeline comercial/g) || []).length, 1);
 });
 
-import { canConfirmPayment } from '../src/lib/pmoPipeline';
+import { canConfirmPayment, isPMOAdvanceConfirmed, needsAdvanceToEnter, usesProjectPayments } from '../src/lib/pmoPipeline';
 
 test('la tarjeta PMO identifica solo los contenedores de su proyecto', () => {
   const html = renderToStaticMarkup(<PMOPipeline leads={[lead('a', { pmo_stage: 'Manufactura' }), lead('b', { pmo_stage: 'Manufactura' })]}
@@ -145,4 +145,22 @@ test('fuera de PMO la regla comercial no cambia; cerrados y archivados no se con
   assert.equal(canConfirmPayment(lead('x', { stage: 'Briefing', pmo_stage: null })), false);
   assert.equal(canConfirmPayment(lead('x', { stage: 'Cierre', pmo_stage: 'Manufactura' })), false);
   assert.equal(canConfirmPayment(lead('x', { pmo_stage: 'Propuesta', is_archived: true })), false);
+});
+
+test('los tres cobros aplican en PMO, incluida la compra de contenedor; rentas y pipeline comercial no cambian', () => {
+  assert.equal(usesProjectPayments(lead('x', { pmo_stage: 'Propuesta' })), true);
+  assert.equal(usesProjectPayments(lead('x', { pmo_stage: 'Propuesta', category: 'Compra Contenedor' })), true);
+  assert.equal(usesProjectPayments(lead('x', { pmo_stage: 'Propuesta', category: 'Renta Contenedor' })), false);
+  assert.equal(usesProjectPayments(lead('x')), false);
+  assert.equal(isPMOAdvanceConfirmed(lead('x', { pmo_stage: 'Propuesta', payment_confirmed: true })), true);
+  assert.equal(isPMOAdvanceConfirmed(lead('x', { payment_confirmed: true })), false);
+  assert.equal(canReturnToCommercial(lead('x', { pmo_stage: 'Necesidad', payment_confirmed: true })), false);
+});
+
+test('sin adelanto no se entra a Manufactura ni a Entrega; lo que ya estaba ahí se puede mover', () => {
+  assert.equal(needsAdvanceToEnter(lead('x', { pmo_stage: 'Propuesta' }), 'Manufactura'), true);
+  assert.equal(needsAdvanceToEnter(lead('x', { pmo_stage: 'Diseño' }), 'Entrega'), true);
+  assert.equal(needsAdvanceToEnter(lead('x', { pmo_stage: 'Diseño' }), 'Propuesta'), false);
+  assert.equal(needsAdvanceToEnter(lead('x', { pmo_stage: 'Propuesta', payment_confirmed: true }), 'Manufactura'), false);
+  assert.equal(needsAdvanceToEnter(lead('x', { pmo_stage: 'Manufactura' }), 'Entrega'), false);
 });

@@ -41,8 +41,9 @@ import { QuotesPanel } from './quotes/QuotesPanel';
 import { pmoQuotesEnabled } from '../pmo/context';
 import { ClosureInventoryStatus } from './ClosureInventoryStatus';
 import { ModificationContainers } from './pmo/ModificationContainers';
+import { ProjectPayments } from './pmo/ProjectPayments';
 import { getClosureOperation } from '../lib/closeOpportunity';
-import { canConfirmPayment } from '../lib/pmoPipeline';
+import { canConfirmPayment, usesProjectPayments } from '../lib/pmoPipeline';
 
 // Módulo PMO detrás de VITE_PMO_QUOTES; se carga solo al abrir la pestaña (lector de PDF y generador pesan).
 const PmoProposalsPanel = React.lazy(() => import('./pmo/PmoProposalsPanel').then(m => ({ default: m.PmoProposalsPanel })));
@@ -53,7 +54,7 @@ interface LeadDetailModalProps {
   onUpdate: (id: string, updates: Partial<Lead>) => Promise<any>;
   /** Abre la asignación de inventario de un cierre ya hecho; true si se guardó. */
   onRegularize: () => Promise<boolean>;
-  /** Relee el lead cuando una cotización enviada cambió su presupuesto. */
+  /** Relee el lead cuando una cotización enviada o un cobro de PMO lo cambió en la base. */
   onLeadBudgetStale?: (leadId: string) => unknown;
 }
 
@@ -304,8 +305,6 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
 
     const confirmMessage = isFinancialConfirmationComplete 
       ? '¿Deseas completar el cierre de esta oportunidad?'
-      : lead.pmo_stage
-        ? `¿Confirmas que el pago o adelanto fue recibido? La venta pasará a Cierre y el proyecto seguirá en ${lead.pmo_stage} en PMO.`
         : '¿Confirmas que el pago o adelanto fue recibido? La oportunidad pasará automáticamente a Cierre.';
 
     // Venta y renta se confirman en el modal de cierre, junto con el inventario que se entrega.
@@ -508,7 +507,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
                   <div className="flex items-center justify-between"> 
                     <div className="flex items-center gap-2 text-emerald-600"> 
                       <TrendingUp size={14} /> 
-                      <span className="text-[10px] font-bold uppercase tracking-wider">Presupuesto</span> 
+                      <span className="text-[10px] font-bold uppercase tracking-wider">{usesProjectPayments(lead) ? 'Presupuesto · precio final' : 'Presupuesto'}</span> 
                     </div> 
                     <Plus size={14} className="text-zinc-300 group-hover:text-emerald-500 transition-colors" /> 
                   </div> 
@@ -677,7 +676,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
               <h3 className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">
                 Confirmación Financiera
               </h3>
-              <button
+              {usesProjectPayments(lead) ? <ProjectPayments lead={lead} onChanged={onLeadBudgetStale} /> : <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -731,7 +730,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
                     <CheckCircle2 size={18} className={cn(isFinancialConfirmationComplete ? "text-emerald-500" : "text-transparent group-hover:text-emerald-500/50")} />
                   )}
                 </div>
-              </button>
+              </button>}
             </div>
 
             {lead.stage === 'Cierre' && getClosureOperation(lead.category) && (

@@ -1,7 +1,7 @@
 import type { TestContext } from 'node:test';
 import { supabase } from '../../src/lib/supabase';
 
-type Db = { rentals?: any[]; rental_payments?: any[]; leads?: any[] };
+type Db = { rentals?: any[]; rental_payments?: any[]; leads?: any[]; project_payments?: any[] };
 
 const comparable = (value: any) => (typeof value === 'string' && value.includes('T') ? Date.parse(value) : value);
 
