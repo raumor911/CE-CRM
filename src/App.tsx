@@ -15,6 +15,7 @@ import { MobileHeader } from './components/layout/MobileHeader';
 import { BottomNavigation } from './components/layout/BottomNavigation';
 import { NewLeadForm } from './components/modals/NewLeadForm';
 import { LeadDetailModal } from './components/LeadDetailModal';
+import { useModificationLabels } from './hooks/useModificationLabels';
 import { CloseOpportunityModal } from './components/modals/CloseOpportunityModal';
 import { requiresInventoryClose, type CloseLeadRequest } from './lib/closeOpportunity';
 import { motion, AnimatePresence } from 'motion/react';
@@ -55,6 +56,7 @@ export default function App() {
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const selectedLead = leads.find(l => l.id === selectedLeadId) || null;
   const [currentView, setCurrentView] = useState<ViewType>('pipeline');
+  const containersByLead = useModificationLabels(currentView === 'pmo');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>('login');
@@ -327,7 +329,7 @@ export default function App() {
                   </div>
                 )}
                 {currentView === 'pmo' && (
-                  <PMOPipeline leads={leads} onUpdateLead={supabaseUpdateLead} onSelectLead={(lead) => setSelectedLeadId(lead.id)} />
+                  <PMOPipeline leads={leads} containersByLead={containersByLead} onUpdateLead={supabaseUpdateLead} onSelectLead={(lead) => setSelectedLeadId(lead.id)} />
                 )}
                 {currentView === 'dashboard' && <DashboardView leads={leads} />}
                 {currentView === 'directory' && (

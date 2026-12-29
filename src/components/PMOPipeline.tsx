@@ -9,17 +9,20 @@ interface PMOPipelineProps {
   leads: Lead[];
   onUpdateLead: (id: string, updates: Partial<Lead>) => Promise<Lead | null | undefined>;
   onSelectLead: (lead: Lead) => void;
+  /** Identificadores de los contenedores en modificación por proyecto. */
+  containersByLead?: ReadonlyMap<string, string[]>;
 }
 
 const stageColors = ['bg-amber-500', 'bg-indigo-500', 'bg-orange-500', 'bg-violet-500', 'bg-emerald-500'];
 
 const ProjectCard: React.FC<{
   lead: Lead;
+  containers: string[];
   busy: boolean;
   onSelect: (lead: Lead) => void;
   onMove: (id: string, stage: PMOStage) => void;
   onReturn: (id: string) => void;
-}> = ({ lead, busy, onSelect, onMove, onReturn }) => {
+}> = ({ lead, containers, busy, onSelect, onMove, onReturn }) => {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: lead.id, disabled: busy });
   return (
     <article ref={setNodeRef} style={{ transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined }}
@@ -35,6 +38,11 @@ const ProjectCard: React.FC<{
         </button>
       </div>
       <p className="text-[11px] text-slate-500 mt-3">{lead.category}</p>
+      {containers.length > 0 && (
+        <p className="text-[11px] font-bold text-cyan-700 mt-1 break-words">
+          {containers.length === 1 ? 'Contenedor' : 'Contenedores'}: {containers.join(', ')}
+        </p>
+      )}
       <label className="block text-xs text-slate-600 mt-4">
         Etapa PMO
         <select value={lead.pmo_stage ?? ''} disabled={busy} onChange={event => onMove(lead.id, event.target.value as PMOStage)}
@@ -66,7 +74,7 @@ const ProjectColumn: React.FC<{ stage: PMOStage; index: number; children: React.
   );
 }
 
-export function PMOPipeline({ leads, onUpdateLead, onSelectLead }: PMOPipelineProps) {
+export function PMOPipeline({ leads, onUpdateLead, onSelectLead, containersByLead }: PMOPipelineProps) {
   const [query, setQuery] = useState('');
   const [candidateId, setCandidateId] = useState('');
   const [busy, setBusy] = useState(false);
@@ -157,7 +165,7 @@ export function PMOPipeline({ leads, onUpdateLead, onSelectLead }: PMOPipelinePr
           {PMO_STAGES.map((stage, index) => {
             const stageProjects = visibleProjects.filter(lead => lead.pmo_stage === stage);
             return <ProjectColumn key={stage} stage={stage} index={index} count={stageProjects.length}>
-              {stageProjects.map(lead => <ProjectCard key={lead.id} lead={lead} busy={busy} onSelect={onSelectLead} onMove={saveStage} onReturn={returnToCommercial} />)}
+              {stageProjects.map(lead => <ProjectCard key={lead.id} lead={lead} containers={containersByLead?.get(lead.id) ?? []} busy={busy} onSelect={onSelectLead} onMove={saveStage} onReturn={returnToCommercial} />)}
             </ProjectColumn>;
           })}
         </div>

@@ -25,9 +25,15 @@ export const isEligibleProduct = (
   product: Product,
   category: Lead['category'],
   assignedProductIds: ReadonlySet<string>,
+  leadId?: string,
 ): boolean => {
   const operation = getClosureOperation(category);
   if (!operation) return false;
+  // El contenedor ya asignado a este mismo cliente en PMO se puede registrar en su venta.
+  if (operation === 'sale' && leadId && product.active_modification?.lead_id === leadId) {
+    return compatibleProductTypes(category).includes(product.product_type)
+      && ['En modificación', 'Vendido'].includes(product.operational_status) && !assignedProductIds.has(product.id);
+  }
   return compatibleProductTypes(category).includes(product.product_type)
     && product.operational_status === 'Disponible'
     && (operation === 'sale' ? product.available_for_sale : product.available_for_rent)

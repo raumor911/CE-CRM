@@ -365,6 +365,46 @@ CREATE POLICY "Public Access" ON public.leads FOR ALL USING (true) WITH CHECK (t
     assert.deepEqual([closed.stage, closed.d, closed.m], ['Cierre', await day(-3), 700]);
   });
 
+  await test('PMO: el cierre acepta Propuesta, Manufactura y Entrega de PMO aunque la etapa comercial siga en Ingreso', async () => {
+    const definition = () => one(`SELECT prosrc, prosecdef, proacl::text FROM pg_proc
+      WHERE oid = 'public.close_lead_with_inventory(uuid,text,uuid[],jsonb,jsonb,text,boolean)'::regprocedure`);
+    const close = id => user.query('SELECT public.close_lead_with_inventory($1,$2,$3,$4,NULL,$5)', [id, 'sale', [],
+      JSON.stringify({ payment_confirmed: true, contract_signed_at: new Date().toISOString() }), 'Fabricación a la medida']);
+    const mk = async (pmo, stage = 'Ingreso', budget = 1000) => {
+      const id = await mkLead({ category: 'Compra Contenedor', stage, budget });
+      await admin.query('UPDATE public.leads SET pmo_stage=$2 WHERE id=$1', [id, pmo]);
+      return id;
+    };
+    const before = await definition();
+    const stuck = await mk('Propuesta');
+    await assert.rejects(close(stuck), /debe estar en Propuesta/); // Reproduce la falla reportada.
+
+    const pmoMigration = read('migrations/20261229000000_confirm_payment_from_pmo_stage.sql');
+    await admin.query(pmoMigration);
+    await admin.query(pmoMigration);
+    const after = await definition();
+    assert.deepEqual([after.prosecdef, after.proacl], [before.prosecdef, before.proacl]);
+
+    for (const [id, pmo] of [[stuck, 'Propuesta'], [await mk('Manufactura'), 'Manufactura'], [await mk('Entrega', 'Briefing'), 'Entrega']]) {
+      await close(id);
+      assert.deepEqual(await one('SELECT stage, pmo_stage, payment_confirmed FROM public.leads WHERE id=$1', [id]),
+        { stage: 'Cierre', pmo_stage: pmo, payment_confirmed: true });
+    }
+    for (const pmo of [null, 'Necesidad', 'Diseño']) await assert.rejects(close(await mk(pmo)), /debe estar en Propuesta/);
+    await assert.rejects(close(await mk('Manufactura', 'Ingreso', 0)), /presupuesto/);
+    await close(await mk(null, 'Propuesta'));
+
+    // Proyectos sin inventario: la ruta que usa la pantalla para guardar el cierre.
+    const project = await mkLead({ stage: 'Ingreso' });
+    await admin.query(`UPDATE public.leads SET pmo_stage='Manufactura' WHERE id=$1`, [project]);
+    await user.query('SELECT public.move_lead_with_timeline($1,$2)', [project,
+      JSON.stringify({ stage: 'Cierre', payment_confirmed: true, contract_signed_at: new Date().toISOString() })]);
+    assert.deepEqual(await one('SELECT stage, pmo_stage FROM public.leads WHERE id=$1', [project]), { stage: 'Cierre', pmo_stage: 'Manufactura' });
+
+    await admin.query(read('rollbacks/20261229000000_revert_confirm_payment_from_pmo_stage.sql'));
+    assert.deepEqual(await definition(), before);
+  });
+
   await test('la auditoría corre completa en solo lectura después de migrar', async () => {
     const snapshot = () => one('SELECT count(*), max(updated_at)::text AS u FROM public.rental_payments');
     const before = await snapshot();

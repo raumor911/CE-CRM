@@ -83,10 +83,10 @@ export const CloseOpportunityModal: React.FC<Props> = ({ lead, mode, pendingUpda
 
   const rows = useMemo(
     () => products
-      .map(product => ({ product, eligible: isEligibleProduct(product, lead.category, assignedIds) }))
+      .map(product => ({ product, eligible: isEligibleProduct(product, lead.category, assignedIds, lead.id) }))
       // Lo ya seleccionado no desaparece si dejó de estar disponible: se señala para que se corrija.
       .filter(row => row.eligible || selected.includes(row.product.id)),
-    [products, assignedIds, selected, lead.category],
+    [products, assignedIds, selected, lead.category, lead.id],
   );
   const selectedProducts = products.filter(p => selected.includes(p.id));
 

@@ -79,6 +79,13 @@ export interface Product {
       project_name: string | null;
     };
   };
+  /** Proyecto de PMO para el que se modifica. No es columna: sale de modification_inventory_assignments. */
+  active_modification?: {
+    id: string;
+    lead_id: string;
+    assigned_at: string;
+    lead: { lead_name: string; project_name: string } | null;
+  } | null;
 }
 
 export interface InventoryAssignment {

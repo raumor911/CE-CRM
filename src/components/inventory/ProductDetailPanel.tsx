@@ -5,6 +5,7 @@ import { Product, ProductType, ProductCondition, ProductLocation, ProductOperati
 import { formatLocalDate, cn } from '../../lib/utils';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
+import { promptModificationRelease } from '../../lib/modificationInventory';
 import { ProductPurchaseSection } from './ProductPurchaseSection';
 
 interface ProductDetailPanelProps {
@@ -130,9 +131,9 @@ export const ProductDetailPanel: React.FC<ProductDetailPanelProps> = ({
       }]);
 
       onUpdate?.(data);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating status:', error);
-      alert('Error al actualizar el estado del producto.');
+      alert(error?.message || 'Error al actualizar el estado del producto.');
     } finally {
       setIsSaving(false);
     }
@@ -150,7 +151,7 @@ export const ProductDetailPanel: React.FC<ProductDetailPanelProps> = ({
     setIsSaving(true);
     try {
       // Remove virtual fields that don't belong to the inventory_products table
-      const { active_assignment, ...validFormData } = formData as any;
+      const { active_assignment, active_modification, ...validFormData } = formData as any;
 
       const updates = {
         ...validFormData,
@@ -171,11 +172,23 @@ export const ProductDetailPanel: React.FC<ProductDetailPanelProps> = ({
       
       onUpdate?.(data);
       setIsEditing(false);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating product:', error);
-      alert('Error al actualizar el producto. Intenta de nuevo.');
+      alert(error?.message || 'Error al actualizar el producto. Intenta de nuevo.');
     } finally {
       setIsSaving(true); // Se queda en true hasta que el componente reaccione al cambio de product prop
+      setIsSaving(false);
+    }
+  };
+
+  const handleReleaseModification = async () => {
+    if (!product.active_modification || isSaving) return;
+    setIsSaving(true);
+    try {
+      if (await promptModificationRelease(product.active_modification.id, product.internal_id)) onUpdate?.(product);
+    } catch (error: any) {
+      alert(error?.message || 'No fue posible quitar el contenedor del proyecto.');
+    } finally {
       setIsSaving(false);
     }
   };
@@ -484,6 +497,23 @@ export const ProductDetailPanel: React.FC<ProductDetailPanelProps> = ({
                             <ArrowRight size={14} />
                           </button>
                         )}
+                      </div>
+                    </div>
+                  )}
+
+                  {product.active_modification && (
+                    <div className="space-y-6">
+                      <h3 className="text-[11px] font-black text-zinc-400 uppercase tracking-[0.2em] border-b border-zinc-100 pb-3">
+                        Modificación para cliente
+                      </h3>
+                      <div className="p-6 bg-cyan-50/50 rounded-3xl space-y-6 border border-cyan-100">
+                        <InfoRow label="Cliente" value={product.active_modification.lead?.lead_name} />
+                        <InfoRow label="Proyecto PMO" value={product.active_modification.lead?.project_name} />
+                        <InfoRow label="Asignado desde" value={formatLocalDate(product.active_modification.assigned_at)} />
+                        <button type="button" onClick={handleReleaseModification} disabled={isSaving}
+                          className="w-full py-4 bg-white border border-zinc-200 text-zinc-900 text-xs font-black uppercase tracking-widest rounded-2xl disabled:opacity-50">
+                          Quitar del proyecto
+                        </button>
                       </div>
                     </div>
                   )}

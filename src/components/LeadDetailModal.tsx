@@ -40,7 +40,9 @@ import { LeadEditForm } from './modals/LeadEditForm';
 import { QuotesPanel } from './quotes/QuotesPanel';
 import { pmoQuotesEnabled } from '../pmo/context';
 import { ClosureInventoryStatus } from './ClosureInventoryStatus';
+import { ModificationContainers } from './pmo/ModificationContainers';
 import { getClosureOperation } from '../lib/closeOpportunity';
+import { canConfirmPayment } from '../lib/pmoPipeline';
 
 // Módulo PMO detrás de VITE_PMO_QUOTES; se carga solo al abrir la pestaña (lector de PDF y generador pesan).
 const PmoProposalsPanel = React.lazy(() => import('./pmo/PmoProposalsPanel').then(m => ({ default: m.PmoProposalsPanel })));
@@ -268,7 +270,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
     Boolean(lead.contract_signed_at);
 
   const getPaymentConfirmationLabel = (category: Lead['category']) => {
-    if (isFinancialConfirmationComplete && lead.stage === 'Propuesta') {
+    if (isFinancialConfirmationComplete && canConfirmPayment(lead)) {
       return 'Completar cierre';
     }
 
@@ -286,8 +288,12 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
   const handleConfirmPayment = async () => {
     if (isConfirmingPayment || lead.stage === 'Cierre') return;
 
-    if (lead.stage !== 'Propuesta') {
-      alert('La oportunidad debe estar en Propuesta antes de avanzar a Cierre.');
+    if (!canConfirmPayment(lead)) {
+      alert(lead.is_archived
+        ? 'La oportunidad está archivada.'
+        : lead.pmo_stage
+          ? 'Para confirmar el adelanto, el proyecto debe estar en Propuesta, Manufactura o Entrega en el Pipeline PMO.'
+          : 'La oportunidad debe estar en Propuesta antes de avanzar a Cierre.');
       return;
     }
 
@@ -298,7 +304,9 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
 
     const confirmMessage = isFinancialConfirmationComplete 
       ? '¿Deseas completar el cierre de esta oportunidad?'
-      : '¿Confirmas que el pago o adelanto fue recibido? La oportunidad pasará automáticamente a Cierre.';
+      : lead.pmo_stage
+        ? `¿Confirmas que el pago o adelanto fue recibido? La venta pasará a Cierre y el proyecto seguirá en ${lead.pmo_stage} en PMO.`
+        : '¿Confirmas que el pago o adelanto fue recibido? La oportunidad pasará automáticamente a Cierre.';
 
     // Venta y renta se confirman en el modal de cierre, junto con el inventario que se entrega.
     const assignsInventory = getClosureOperation(lead.category) !== null;
@@ -729,6 +737,8 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
             {lead.stage === 'Cierre' && getClosureOperation(lead.category) && (
               <ClosureInventoryStatus lead={lead} onRegularize={onRegularize} />
             )}
+
+            {lead.pmo_stage && <ModificationContainers lead={lead} />}
 
             {/* 5. ACCIONES FINALES (Botones Blindados) */}
             <div className="hidden md:block pt-4 border-t border-zinc-100 space-y-3">
