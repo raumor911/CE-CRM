@@ -119,3 +119,24 @@ test('la tarjeta en Necesidad ofrece regresar al pipeline comercial; en otras et
   const html = render([lead('a', { pmo_stage: 'Necesidad' }), lead('b', { pmo_stage: 'Manufactura' })]);
   assert.equal((html.match(/Regresar al pipeline comercial/g) || []).length, 1);
 });
+
+import { canConfirmPayment } from '../src/lib/pmoPipeline';
+
+test('el adelanto se confirma según la etapa PMO aunque la etapa comercial se haya quedado atrás', () => {
+  for (const pmo_stage of ['Propuesta', 'Manufactura', 'Entrega'] as const) {
+    for (const stage of ['Ingreso', 'Briefing', 'Propuesta'] as const) {
+      assert.equal(canConfirmPayment(lead('x', { stage, pmo_stage })), true, `${stage} / ${pmo_stage}`);
+    }
+  }
+  assert.equal(canConfirmPayment(lead('x', { stage: 'Ingreso', pmo_stage: 'Necesidad' })), false);
+  assert.equal(canConfirmPayment(lead('x', { stage: 'Briefing', pmo_stage: 'Diseño' })), false);
+  assert.equal(canConfirmPayment(lead('x', { stage: 'Propuesta', pmo_stage: 'Diseño' })), true, 'se conserva lo ya permitido');
+});
+
+test('fuera de PMO la regla comercial no cambia; cerrados y archivados no se confirman', () => {
+  assert.equal(canConfirmPayment(lead('x')), true);
+  assert.equal(canConfirmPayment(lead('x', { stage: 'Ingreso' })), false);
+  assert.equal(canConfirmPayment(lead('x', { stage: 'Briefing', pmo_stage: null })), false);
+  assert.equal(canConfirmPayment(lead('x', { stage: 'Cierre', pmo_stage: 'Manufactura' })), false);
+  assert.equal(canConfirmPayment(lead('x', { pmo_stage: 'Propuesta', is_archived: true })), false);
+});

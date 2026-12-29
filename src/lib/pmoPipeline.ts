@@ -39,3 +39,13 @@ export function getPMOStage(stage: string | null | undefined): PMOStage | null {
   if (stage === 'Brief') return 'Necesidad';
   return PMO_STAGES.includes(stage as PMOStage) ? stage as PMOStage : null;
 }
+
+// El pago se confirma desde Propuesta. En PMO manda la etapa PMO, porque mover la tarjeta no cambia la etapa comercial.
+// La base repite esta regla en close_lead_with_inventory (ventas y rentas con inventario).
+const PMO_PAYMENT_STAGES: readonly PMOStage[] = ['Propuesta', 'Manufactura', 'Entrega'];
+
+export function canConfirmPayment(lead: Pick<Lead, 'stage' | 'pmo_stage' | 'is_archived'>): boolean {
+  if (lead.is_archived || lead.stage === 'Cierre') return false;
+  const pmoStage = getPMOStage(lead.pmo_stage);
+  return lead.stage === 'Propuesta' || (pmoStage !== null && PMO_PAYMENT_STAGES.includes(pmoStage));
+}
