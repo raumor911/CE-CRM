@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { DndContext, DragEndEvent, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import { GripVertical, Search, Plus, Loader2 } from 'lucide-react';
 import { Lead, PMOStage, PMO_STAGES } from '../types';
-import { canReturnToCommercial, getPMOStage, returnLeadToCommercial } from '../lib/pmoPipeline';
+import { canReturnToCommercial, needsAdvanceToEnter, getPMOStage, returnLeadToCommercial } from '../lib/pmoPipeline';
 import { cn } from '../lib/utils';
 
 interface PMOPipelineProps {
@@ -96,6 +96,10 @@ export function PMOPipeline({ leads, onUpdateLead, onSelectLead, containersByLea
     if (saving.current || !PMO_STAGES.includes(stage)) return;
     const lead = activeLeads.find(item => item.id === id);
     if (!lead || lead.pmo_stage === stage) return;
+    if (needsAdvanceToEnter(lead, stage)) {
+      setNotice({ text: `Confirma el adelanto de «${lead.project_name}» antes de pasarlo a ${stage}. Se registra en su ficha, en Confirmación financiera.`, error: true });
+      return;
+    }
     saving.current = true;
     setBusy(true);
     setNotice(null);

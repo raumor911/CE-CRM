@@ -41,7 +41,7 @@ export const ModificationContainers: React.FC<{ lead: Lead }> = ({ lead }) => {
       })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [reload, lead.stage, lead.pmo_stage]);
+  }, [reload, lead.stage, lead.pmo_stage, lead.payment_confirmed]);
 
   const run = async (action: () => Promise<unknown>) => {
     if (busy) return;

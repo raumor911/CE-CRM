@@ -1,17 +1,6 @@
 import { useState, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
-
-export interface ClosedSale {
-  id: string;
-  lead_name: string;
-  project_name: string;
-  budget: number | null;
-  monto_anticipo_real: number | null;
-  payment_confirmed: boolean;
-  created_at: string | null;
-  signed_at: string;
-  is_archived: boolean;
-}
+import { closedSaleEntries, fetchActivePayments, type ClosedLeadRow, type ClosedSale } from '../lib/projectPayments';
 
 export function useClosedSales() {
   const [closedSales, setClosedSales] = useState<ClosedSale[]>([]);
@@ -24,26 +13,19 @@ export function useClosedSales() {
     setError(null);
 
     try {
-      const { data, error } = await supabase
-        .from('leads')
-        .select(`
-          id,
-          lead_name,
-          project_name,
-          budget,
-          monto_anticipo_real,
-          payment_confirmed,
-          created_at,
-          signed_at:contract_signed_at,
-          is_archived
-        `)
-        .eq('payment_confirmed', true)
-        .not('contract_signed_at', 'is', null)
-        .order('contract_signed_at', { ascending: false });
+      const [leads, payments] = await Promise.all([
+        supabase
+          .from('leads')
+          .select('id, category, pmo_stage, budget, monto_anticipo_real, created_at, signed_at:contract_signed_at')
+          .eq('payment_confirmed', true)
+          .not('contract_signed_at', 'is', null)
+          .order('contract_signed_at', { ascending: false }),
+        fetchActivePayments(),
+      ]);
 
-      if (error) throw error;
+      if (leads.error) throw leads.error;
 
-      setClosedSales((data || []) as ClosedSale[]);
+      setClosedSales(closedSaleEntries((leads.data || []) as ClosedLeadRow[], payments));
       setLoaded(true);
     } catch (error) {
       console.error("Error fetching closed sales:", error);

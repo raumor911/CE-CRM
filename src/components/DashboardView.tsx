@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { Lead } from '../types';
 import { cn, formatCurrency } from '../lib/utils';
+import { isPMOAdvanceConfirmed } from '../lib/pmoPipeline';
 import { activePortfolio } from '../lib/rentalSchedule';
 import { businessDate } from '../lib/businessTime';
 import { useRentals } from '../hooks/useRentals';
@@ -247,7 +248,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ leads }) => {
   }, [fetchClosedSales]);
   
   const activeLeads = useMemo(() => 
-    leads.filter(l => !l.is_archived && l.stage !== 'Cierre'), 
+    // Con el adelanto confirmado en PMO deja de ser una oportunidad abierta; lo cobrado se suma en venta cerrada.
+    leads.filter(l => !l.is_archived && l.stage !== 'Cierre' && !isPMOAdvanceConfirmed(l)), 
   [leads]);
   
   const allNonArchived = useMemo(() => 
@@ -281,21 +283,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ leads }) => {
     salesPeriodValue
   ]);
 
+  // Dos cobros del mismo proyecto en el periodo son un solo contrato.
+  const closedContracts = new Set(filteredClosedSales.map(sale => sale.lead_id)).size;
+
   const closedValue = useMemo(
     () =>
-      filteredClosedSales.reduce((total, sale) => {
-        const actualAmount = Number(sale.monto_anticipo_real ?? 0);
-        const contractValue = Number(sale.budget ?? 0);
-
-        const value =
-          Number.isFinite(actualAmount) && actualAmount > 0
-            ? actualAmount
-            : Number.isFinite(contractValue) && contractValue > 0
-              ? contractValue
-              : 0;
-
-        return total + value;
-      }, 0),
+      filteredClosedSales.reduce((total, sale) => total + sale.amount, 0),
     [filteredClosedSales]
   );
   
@@ -322,7 +315,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ leads }) => {
   // ⏱️ TIEMPO PROMEDIO DE CICLO (solo leads cerrados)
   const validCycleSales = useMemo(() => {
     return filteredClosedSales.filter(sale => {
-      if (!sale.created_at || !sale.signed_at) return false;
+      if (!sale.is_closing || !sale.created_at || !sale.signed_at) return false;
 
       const start = new Date(sale.created_at).getTime();
       const end = new Date(sale.signed_at).getTime();
@@ -355,14 +348,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ leads }) => {
   const stageBreakdown = useMemo(() => {
     const stages = ['Ingreso', 'Briefing', 'Propuesta'] as const;
     return stages.map(s => {
-      const stageLeads = leads.filter(l => l.stage === s && !l.is_archived);
+      const stageLeads = activeLeads.filter(l => l.stage === s);
       return {
         stage: s,
         count: stageLeads.length,
         value: stageLeads.reduce((sum, l) => sum + (l.budget || 0), 0)
       };
     });
-  }, [leads]);
+  }, [activeLeads]);
   
   const currentMonthName = useMemo(() => {
     if (pipelinePeriodType === 'monthly') {
@@ -452,8 +445,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ leads }) => {
         : formatCurrency(closedValue), 
       sub: closedSalesError
         ? 'Información no disponible'
-        : `${filteredClosedSales.length} ${
-            filteredClosedSales.length === 1
+        : `${closedContracts} ${
+            closedContracts === 1
               ? 'contrato'
               : 'contratos'
           }`,
