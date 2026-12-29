@@ -13,7 +13,12 @@ export const useInventory = () => {
     setLoading(true);
     setError(null);
     try {
-      const { data, error: fetchError } = await supabase
+      // Consulta aparte: si la migración de modificación aún no está aplicada, el inventario se sigue viendo.
+      const modificationsRequest = supabase
+        .from('modification_inventory_assignments')
+        .select('id, lead_id, inventory_product_id, assigned_at, lead:leads(lead_name, project_name)')
+        .is('released_at', null);
+      const productsRequest = supabase
         .from('inventory_products')
         .select(`
           *,
@@ -29,14 +34,18 @@ export const useInventory = () => {
         .filter('rental_inventory_assignments.released_at', 'is', null)
         .order('created_at', { ascending: false });
 
+      const [{ data, error: fetchError }, modifications] = await Promise.all([productsRequest, modificationsRequest]);
       if (fetchError) throw fetchError;
+      if (modifications.error) console.warn('No se consultaron los contenedores en modificación:', modifications.error.message);
+      const modificationByProduct = new Map((modifications.data ?? []).map((m: any) => [m.inventory_product_id, m]));
 
       // Transform data to match Product interface with nested assignment
       const formattedData: Product[] = (data || []).map((p: any) => {
         const active_assignment = p.active_assignment?.[0] || null;
         return {
           ...p,
-          active_assignment
+          active_assignment,
+          active_modification: modificationByProduct.get(p.id) ?? null
         };
       });
 

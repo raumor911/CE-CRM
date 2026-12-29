@@ -40,6 +40,7 @@ import { LeadEditForm } from './modals/LeadEditForm';
 import { QuotesPanel } from './quotes/QuotesPanel';
 import { pmoQuotesEnabled } from '../pmo/context';
 import { ClosureInventoryStatus } from './ClosureInventoryStatus';
+import { ModificationContainers } from './pmo/ModificationContainers';
 import { getClosureOperation } from '../lib/closeOpportunity';
 import { canConfirmPayment } from '../lib/pmoPipeline';
 
@@ -736,6 +737,8 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({ lead, onClose,
             {lead.stage === 'Cierre' && getClosureOperation(lead.category) && (
               <ClosureInventoryStatus lead={lead} onRegularize={onRegularize} />
             )}
+
+            {lead.pmo_stage && <ModificationContainers lead={lead} />}
 
             {/* 5. ACCIONES FINALES (Botones Blindados) */}
             <div className="hidden md:block pt-4 border-t border-zinc-100 space-y-3">

@@ -122,6 +122,12 @@ test('la tarjeta en Necesidad ofrece regresar al pipeline comercial; en otras et
 
 import { canConfirmPayment } from '../src/lib/pmoPipeline';
 
+test('la tarjeta PMO identifica solo los contenedores de su proyecto', () => {
+  const html = renderToStaticMarkup(<PMOPipeline leads={[lead('a', { pmo_stage: 'Manufactura' }), lead('b', { pmo_stage: 'Manufactura' })]}
+    onUpdateLead={async () => null} onSelectLead={() => {}} containersByLead={new Map([['a', ['CON-001', 'CON-002']]])} />);
+  assert.equal((html.match(/Contenedores: CON-001, CON-002/g) || []).length, 1);
+});
+
 test('el adelanto se confirma según la etapa PMO aunque la etapa comercial se haya quedado atrás', () => {
   for (const pmo_stage of ['Propuesta', 'Manufactura', 'Entrega'] as const) {
     for (const stage of ['Ingreso', 'Briefing', 'Propuesta'] as const) {

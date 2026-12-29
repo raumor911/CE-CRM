@@ -626,6 +626,10 @@ export const InventoryView: React.FC = () => {
                               <span className="text-[10px] font-black text-indigo-600 uppercase tracking-tight mt-0.5">
                                 {product.active_assignment.rental.customer_name}
                               </span>
+                            ) : product.active_modification?.lead ? (
+                              <span className="text-[10px] font-black text-cyan-700 uppercase tracking-tight mt-0.5">
+                                {product.active_modification.lead.lead_name}
+                              </span>
                             ) : product.location_detail && (
                               <span className="text-[10px] font-medium text-slate-400 truncate max-w-[150px]">
                                 {product.location_detail}
